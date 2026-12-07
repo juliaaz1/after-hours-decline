@@ -52,6 +52,7 @@ public static class Constants
     public const string DryRunAllDay = "all day";
     public const string DryRunDecline = "decline";
     public const string DryRunTentative = "tentative";
+    public const string DryRunHeld = "held";
 
     public const string CommandRun = "run";
     public const string CommandOnce = "once";

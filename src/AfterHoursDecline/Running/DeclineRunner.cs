@@ -52,18 +52,27 @@ public sealed class DeclineRunner(
             return Skipped();
         }
 
-        var planned = invites
+        var wouldAnswer = invites
             .Where(invite => invite.Start > now)
-            .Select(invite => new PlannedResponse(invite, decider.Decide(invite, hours, handleCreatedAfter)))
+            .Select(invite => new PlannedResponse(invite, decider.Decide(invite, hours, Instant.MinValue)))
             .Where(p => p.Decision != Decision.None)
             .OrderBy(p => p.Invite.Start)
             .ToList();
+        var planned = wouldAnswer.Where(p => p.Invite.Created >= handleCreatedAfter).ToList();
 
         if (dryRun)
         {
-            foreach (var p in planned)
+            foreach (var p in wouldAnswer)
             {
-                stdout.WriteLine(DescribeForDryRun(p, hours.Zone));
+                var line = DescribeForDryRun(p, hours.Zone);
+                stdout.WriteLine(p.Invite.Created >= handleCreatedAfter ? line : $"{Constants.DryRunHeld} {line}");
+            }
+            var held = wouldAnswer.Count - planned.Count;
+            if (held > 0)
+            {
+                _logger.LogInformation(
+                    "Dry run: {Held} invites created before the first run are held back and a real run leaves them alone",
+                    held);
             }
         }
 

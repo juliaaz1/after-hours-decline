@@ -53,7 +53,7 @@ Example: your hours end at 17:00 and an invite runs from 16:30 to 17:30. By defa
 
    Microsoft's Graph documentation notes that working hours set in new Outlook or Outlook on the web aren't currently supported. Before you use `run`, check that the times `dry-run` lists match the hours you expect.
 
-   If Outlook has a custom time zone for your working hours, the service stops with a message that the zone isn't recognised. Pick a standard time zone in your Outlook working hours.
+   If Outlook has a custom time zone for your working hours, the service logs a message that the zone isn't recognised and answers nothing. Pick a standard time zone in your Outlook working hours. The same happens if no working days are set: the message asks you to set your working hours in Outlook. With `run`, the service keeps running, logs the message and tries again at each poll. With `once` or `dry-run`, it exits with code 1.
 
 5. Copy `settings.example.yaml` to `settings.yaml` and edit it.
 
@@ -82,7 +82,9 @@ Example: your hours end at 17:00 and an invite runs from 16:30 to 17:30. By defa
    after-hours-decline dry-run
    ```
 
-   Each line shows the action and the local start time, such as `decline 2026-03-14 10:00`. It never prints the title of a meeting.
+   Each line shows the action and the start time in your Outlook working-hours time zone, such as `decline 2026-03-14 10:00`. An all-day invite shows its first day, such as `decline 2026-03-14 all day`. It never prints the title of a meeting.
+
+   Before the first real run, the invites you already have are held back by the first run (see [First run](#first-run)). `dry-run` still lists the ones it would answer, as `held` lines such as `held decline 2026-03-14 10:00`, so you can check them against your working hours. A real run leaves them alone.
 
 8. Answer once, or keep running:
 
@@ -134,7 +136,7 @@ If the sign-in expires, the service logs a message to run `sign-in` again.
 
 By default only invites created after the first real run are handled. The first `once` or `run` saves the time in `first-run.txt` in the data folder, and older invites are left alone.
 
-`dry-run` doesn't start that clock. Until a real run has happened, it shows what invites created from now on would get.
+`dry-run` doesn't start that clock. Before the first real run, it lists the invites you already have that would be answered if they were handled, marked `held`, such as `held decline 2026-03-14 10:00` or `held decline 2026-03-14 all day`. Times are in your Outlook working-hours time zone. Check them against your working hours. A real run never answers held invites, and they don't count toward the response cap. After the first real run, `held` lines show invites created before it.
 
 Set `handleExistingInvites: true` to handle older invites too. In that mode the service doesn't write the marker.
 
@@ -142,7 +144,7 @@ If `first-run.txt` can't be read, delete it. The next real run records a new tim
 
 ### The response cap
 
-`maxResponsesPerRun` (default 20) protects you from a mistake such as wrong working hours. If one run would answer more invites than that, it answers none, logs how many it would have answered and exits with code 1 for `once`. In `run` it tries again on the next poll.
+`maxResponsesPerRun` (default 20) protects you from a mistake such as wrong working hours. If one run would answer more invites than that, it answers none, logs how many it would have answered and exits with code 1 for `once` and `dry-run`. `dry-run` still prints the list. In `run` it tries again on the next poll.
 
 When this happens:
 
@@ -160,7 +162,7 @@ When this happens:
 - Meetings that have already started.
 - Anything on your `allow` list.
 
-If the organizer moves a meeting you had accepted, Outlook marks it unanswered again, so the service checks the new time like a new invite.
+If the organizer moves a meeting you had accepted, Outlook marks it unanswered again, so the service checks the new time like a new invite. The meeting keeps its original creation time, so one created before the first run stays skipped unless `handleExistingInvites` is `true`.
 
 A recurring series is answered one occurrence at a time. Occurrences inside your working hours are left for you.
 
@@ -178,7 +180,7 @@ On Windows with Task Scheduler:
 
 1. Create a task with the trigger "At log on" (or "At startup").
 2. Add an action that starts `after-hours-decline.exe` with the argument `run`, and set "Start in" to the program's folder.
-3. Set the three environment variables for the account the task runs as, for example with `setx`, and set `AHD_SETTINGS` and `AHD_DATA_DIR` to full paths.
+3. Set four environment variables for the account the task runs as, for example with `setx`: the two required ones, `AHD_ENCRYPTION_KEY` and `AHD_MS_CLIENT_ID`, plus `AHD_SETTINGS` and `AHD_DATA_DIR` set to full paths. Add `AHD_MS_TENANT` if you need it.
 4. In the task's Settings tab, turn on "If the task fails, restart every" and leave "Stop the task if it runs longer than" off.
 
 ### Docker
