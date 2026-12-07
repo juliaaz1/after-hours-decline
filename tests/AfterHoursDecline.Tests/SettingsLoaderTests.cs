@@ -48,6 +48,7 @@ public sealed class SettingsLoaderTests
         Assert.Equal(ResponseAction.Decline, settings.Action);
         Assert.Equal(PartlyOutsidePolicy.Ignore, settings.PartlyOutside);
         Assert.Null(settings.Message);
+        Assert.False(settings.HandleExistingInvites);
         Assert.Equal(20, settings.MaxResponsesPerRun);
         Assert.Empty(settings.Allow.Domains);
     }

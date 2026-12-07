@@ -7,7 +7,7 @@ namespace AfterHoursDecline.Auth;
 
 public sealed class MicrosoftSignIn
 {
-    private static readonly string[] Scopes = [Constants.CalendarsScope, Constants.MailboxSettingsScope];
+    internal static readonly string[] Scopes = [Constants.CalendarsScope, Constants.MailboxSettingsScope];
 
     private readonly ILogger<MicrosoftSignIn> _logger;
     private readonly Func<string, string?> _getEnv;
@@ -66,7 +66,7 @@ public sealed class MicrosoftSignIn
         return string.IsNullOrWhiteSpace(tenant) ? Constants.DefaultMsTenant : tenant.Trim();
     }
 
-    private static IPublicClientApplication BuildApp(Func<string, string?> getEnv, ILogger logger)
+    internal static IPublicClientApplication BuildApp(Func<string, string?> getEnv, ILogger logger)
     {
         var clientId = getEnv(Constants.MsClientIdEnv);
         if (string.IsNullOrWhiteSpace(clientId))

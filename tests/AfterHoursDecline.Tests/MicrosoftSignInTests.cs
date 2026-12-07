@@ -32,6 +32,32 @@ public sealed class MicrosoftSignInTests
     }
 
     [Fact]
+    public void Scopes_AreCalendarsReadWriteAndMailboxSettingsRead()
+    {
+        Assert.Equal(["Calendars.ReadWrite", "MailboxSettings.Read"], MicrosoftSignIn.Scopes);
+    }
+
+    [Theory]
+    [InlineData(null, "https://login.microsoftonline.com/organizations/")]
+    [InlineData(" sample-tenant-id ", "https://login.microsoftonline.com/sample-tenant-id/")]
+    public void BuildApp_AuthorityUsesResolvedTenant(string? tenant, string expected)
+    {
+        var key = Convert.ToBase64String(new byte[32]);
+        var dataDir = Path.Combine(Path.GetTempPath(), "ahd-" + Guid.NewGuid().ToString("N"));
+
+        var app = MicrosoftSignIn.BuildApp(name => name switch
+        {
+            "AHD_MS_CLIENT_ID" => "00000000-0000-0000-0000-000000000001",
+            "AHD_ENCRYPTION_KEY" => key,
+            "AHD_MS_TENANT" => tenant,
+            "AHD_DATA_DIR" => dataDir,
+            _ => null
+        }, NullLogger.Instance);
+
+        Assert.Equal(expected, app.Authority);
+    }
+
+    [Fact]
     public void CheckEnvironment_MissingValues_ListsBoth()
     {
         var errors = MicrosoftSignIn.CheckEnvironment(_ => null);
