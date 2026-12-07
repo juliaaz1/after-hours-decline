@@ -1,0 +1,30 @@
+# Copy this file to settings.yaml and edit it.
+
+# How many days ahead to look for invites.
+horizonDays: 60
+
+# Minutes between checks when running with `run`.
+pollMinutes: 5
+
+# What to do with an invite that falls entirely outside your working hours.
+# decline | tentative
+action: decline
+
+# What to do with an invite that is only partly outside your working hours.
+# ignore | tentative | decline
+partlyOutside: ignore
+
+# Sent to the organizer with the response. Leave it out to send no message.
+message: "Thanks for the invite. This is outside my working hours, so I can't make it. Could we find a time during my working day?"
+
+# false: only handle invites created after the first run, so old invites are left alone.
+handleExistingInvites: false
+
+# If one run would respond to more than this many invites, it responds to none.
+maxResponsesPerRun: 20
+
+# Invites that match any entry here are never answered.
+allow:
+  organizers: []       # email addresses
+  domains: []          # for example example.com
+  titleContains: []

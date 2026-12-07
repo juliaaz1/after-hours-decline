@@ -1,0 +1,8 @@
+**/bin/
+**/obj/
+.git/
+.vs/
+.superpowers/
+**/data/
+**/settings.yaml
+publish/

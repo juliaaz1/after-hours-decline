@@ -1,0 +1,29 @@
+namespace AfterHoursDecline.Settings;
+
+public enum ResponseAction
+{
+    Decline,
+    Tentative
+}
+
+public enum PartlyOutsidePolicy
+{
+    Ignore,
+    Tentative,
+    Decline
+}
+
+public sealed record AllowList(
+    IReadOnlyList<string> Organizers,
+    IReadOnlyList<string> Domains,
+    IReadOnlyList<string> TitleContains);
+
+public sealed record DeclineSettings(
+    int HorizonDays,
+    int PollMinutes,
+    ResponseAction Action,
+    PartlyOutsidePolicy PartlyOutside,
+    string? Message,
+    bool HandleExistingInvites,
+    int MaxResponsesPerRun,
+    AllowList Allow);

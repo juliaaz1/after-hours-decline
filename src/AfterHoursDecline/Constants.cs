@@ -1,0 +1,45 @@
+namespace AfterHoursDecline;
+
+public static class Constants
+{
+    public const string AccountKey = "owner";
+    public const string SettingsPathEnv = "AHD_SETTINGS";
+    public const string DefaultSettingsPath = "./settings.yaml";
+    public const string DataDirEnv = "AHD_DATA_DIR";
+    public const string DefaultDataDir = "./data";
+
+    public const int DefaultHorizonDays = 60;
+    public const int DefaultPollMinutes = 5;
+    public const int DefaultMaxResponsesPerRun = 20;
+    public const int MinHorizonDays = 1;
+    public const int MaxHorizonDays = 365;
+    public const int MinPollMinutes = 1;
+    public const int MaxPollMinutes = 60;
+    public const int MinMaxResponsesPerRun = 1;
+    public const int MaxMaxResponsesPerRun = 500;
+    public const int MaxMessageChars = 1000;
+    public const char EmailSeparator = '@';
+
+    public const string EncryptionKeyEnv = "AHD_ENCRYPTION_KEY";
+    public const string MsClientIdEnv = "AHD_MS_CLIENT_ID";
+    public const string MsTenantEnv = "AHD_MS_TENANT";
+    public const string DefaultMsTenant = "organizations";
+    public const int EncryptionKeyBytes = 32;
+    public const string TokenFilePrefix = "tokens-";
+    public const string TokenFileExtension = ".bin";
+    public const string LoopbackRedirectUri = "http://localhost";
+    public const string MsAuthorityBase = "https://login.microsoftonline.com/";
+    public const string GraphHost = "graph.microsoft.com";
+    public const string CalendarsScope = "Calendars.ReadWrite";
+    public const string MailboxSettingsScope = "MailboxSettings.Read";
+
+    public const string CommandRun = "run";
+    public const string CommandOnce = "once";
+    public const string CommandDryRun = "dry-run";
+    public const string CommandSignIn = "sign-in";
+    public const string HelpFlag = "--help";
+    public const string DeviceCodeFlag = "--device-code";
+    public const int ExitOk = 0;
+    public const int ExitFailed = 1;
+    public const int ExitSettings = 2;
+}

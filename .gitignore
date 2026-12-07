@@ -1,1 +1,15 @@
+bin/
+obj/
+.vs/
+.vscode/
+*.user
+*.suo
+TestResults/
+publish/
 .superpowers/
+
+# Local settings, sign-in tokens and data
+settings.yaml
+data/
+*.bin
+.env
