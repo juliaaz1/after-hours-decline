@@ -11,6 +11,8 @@ public static class GraphInviteMapper
         e.IsOrganizer == false
         && e.IsCancelled != true
         && e.Type != EventType.SeriesMaster
+        && e.ResponseRequested != false
+        && !string.IsNullOrWhiteSpace(e.Organizer?.EmailAddress?.Address)
         && e.ResponseStatus?.Response is ResponseType.None or ResponseType.NotResponded;
 
     public static Invite? Map(Event e)

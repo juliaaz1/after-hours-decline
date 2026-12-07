@@ -34,12 +34,11 @@ public static class Constants
     public const string CalendarsScope = "Calendars.ReadWrite";
     public const string MailboxSettingsScope = "MailboxSettings.Read";
 
-    public const string GraphInviteSelect =
-        "id,subject,start,end,isAllDay,isOrganizer,responseStatus,organizer,isCancelled,createdDateTime,type";
     public const string GraphPreferHeader = "Prefer";
     public const string GraphPreferUtc = "outlook.timezone=\"UTC\"";
     public const string GraphUtcTimeZone = "UTC";
     public const int GraphPageSize = 200;
+    public const int GraphMaxPages = 50;
     public const string GraphDateTimeFormat = "yyyy-MM-dd'T'HH:mm:ss";
     public const string GraphWorkingHoursUrlTemplate = "{+baseurl}/me/mailboxSettings/workingHours";
     public const string GraphAcceptHeader = "Accept";

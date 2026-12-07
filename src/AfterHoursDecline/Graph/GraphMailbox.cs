@@ -38,13 +38,15 @@ public sealed class GraphMailbox : IMailbox
     public async Task<IReadOnlyList<Invite>> ReadPendingInvitesAsync(Instant from, Instant to, CancellationToken ct)
     {
         var invites = new List<Invite>();
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenLinks = new HashSet<string>(StringComparer.Ordinal);
         var total = 0;
         var skipped = 0;
+        var pages = 1;
         var page = await _client.Me.CalendarView.GetAsync(request =>
         {
             request.QueryParameters.StartDateTime = FormatUtc(from);
             request.QueryParameters.EndDateTime = FormatUtc(to);
-            request.QueryParameters.Select = [Constants.GraphInviteSelect];
             request.QueryParameters.Top = Constants.GraphPageSize;
             AddReadHeaders(request.Headers);
         }, ct);
@@ -59,16 +61,26 @@ public sealed class GraphMailbox : IMailbox
                 {
                     skipped++;
                 }
-                else if (GraphInviteMapper.IsPendingInvite(e))
+                else if (seenIds.Add(invite.EventId) && GraphInviteMapper.IsPendingInvite(e))
                 {
                     invites.Add(invite);
                 }
             }
-            if (string.IsNullOrEmpty(page.OdataNextLink))
+            var nextLink = page.OdataNextLink;
+            if (string.IsNullOrEmpty(nextLink))
             {
                 break;
             }
-            page = await _client.Me.CalendarView.WithUrl(page.OdataNextLink)
+            if (!seenLinks.Add(nextLink))
+            {
+                throw new InvalidDataException("The calendar returned the same next page link twice.");
+            }
+            if (pages >= Constants.GraphMaxPages)
+            {
+                throw new InvalidDataException($"The calendar has more than {Constants.GraphMaxPages} pages.");
+            }
+            pages++;
+            page = await _client.Me.CalendarView.WithUrl(nextLink)
                 .GetAsync(request => AddReadHeaders(request.Headers), ct);
         }
 

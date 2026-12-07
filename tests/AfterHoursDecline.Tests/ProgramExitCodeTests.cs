@@ -1,0 +1,128 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+
+namespace AfterHoursDecline.Tests;
+
+public sealed class ProgramExitCodeTests : IDisposable
+{
+    private static readonly string[] OwnVariables =
+    [
+        Constants.EncryptionKeyEnv, Constants.MsClientIdEnv, Constants.MsTenantEnv, Constants.SettingsPathEnv, Constants.DataDirEnv
+    ];
+
+    private readonly string _workDir = Path.Combine(Path.GetTempPath(), "ahd-program-tests", Guid.NewGuid().ToString("N"));
+
+    public ProgramExitCodeTests()
+    {
+        Directory.CreateDirectory(_workDir);
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_workDir))
+        {
+            Directory.Delete(_workDir, true);
+        }
+    }
+
+    private string DataDir => Path.Combine(_workDir, "data");
+
+    private Dictionary<string, string> ValidEnvironment(string? settingsPath = null) => new()
+    {
+        [Constants.EncryptionKeyEnv] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(Constants.EncryptionKeyBytes)),
+        [Constants.MsClientIdEnv] = "00000000-0000-0000-0000-000000000000",
+        [Constants.MsTenantEnv] = Constants.DefaultMsTenant,
+        [Constants.SettingsPathEnv] = settingsPath ?? Path.Combine(AppContext.BaseDirectory, "settings.example.yaml"),
+        [Constants.DataDirEnv] = DataDir
+    };
+
+    private sealed record ProcessResult(int ExitCode, string Stdout, string Stderr);
+
+    private async Task<ProcessResult> RunAppAsync(IReadOnlyDictionary<string, string> environment, params string[] args)
+    {
+        var info = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+        {
+            WorkingDirectory = _workDir,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        };
+        info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "after-hours-decline.dll"));
+        foreach (var arg in args)
+        {
+            info.ArgumentList.Add(arg);
+        }
+        foreach (var name in OwnVariables)
+        {
+            info.Environment.Remove(name);
+        }
+        foreach (var (name, value) in environment)
+        {
+            info.Environment[name] = value;
+        }
+
+        using var process = Process.Start(info)!;
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            process.Kill(true);
+            throw;
+        }
+        return new ProcessResult(process.ExitCode, await stdout, await stderr);
+    }
+
+    [Fact]
+    public async Task NoArguments_PrintsHelpAndExitsZero()
+    {
+        var result = await RunAppAsync(new Dictionary<string, string>());
+
+        Assert.Equal(Constants.ExitOk, result.ExitCode);
+        Assert.Contains("Usage:", result.Stdout);
+    }
+
+    [Fact]
+    public async Task UnknownCommand_ExitsOne()
+    {
+        var result = await RunAppAsync(new Dictionary<string, string>(), "decline-everything");
+
+        Assert.Equal(Constants.ExitFailed, result.ExitCode);
+    }
+
+    [Fact]
+    public async Task MissingEnvironment_ExitsTwo()
+    {
+        var result = await RunAppAsync(new Dictionary<string, string>(), Constants.CommandDryRun);
+
+        Assert.Equal(Constants.ExitSettings, result.ExitCode);
+        Assert.Contains(Constants.MsClientIdEnv, result.Stderr);
+    }
+
+    [Fact]
+    public async Task InvalidSettings_ExitsTwo()
+    {
+        var settingsPath = Path.Combine(_workDir, "settings.yaml");
+        File.WriteAllText(settingsPath, "horizonDays: 0\n");
+
+        var result = await RunAppAsync(ValidEnvironment(settingsPath), Constants.CommandDryRun);
+
+        Assert.Equal(Constants.ExitSettings, result.ExitCode);
+        Assert.Contains("horizonDays", result.Stderr);
+    }
+
+    [Fact]
+    public async Task DryRunWithoutSignIn_SkipsTheRunAndExitsOne()
+    {
+        var result = await RunAppAsync(ValidEnvironment(), Constants.CommandDryRun);
+
+        Assert.Equal(Constants.ExitFailed, result.ExitCode);
+        Assert.Contains(Constants.CommandSignIn, result.Stderr);
+        Assert.Equal(string.Empty, result.Stdout.Trim());
+        Assert.False(File.Exists(Path.Combine(DataDir, Constants.FirstRunFileName)));
+    }
+}

@@ -53,6 +53,7 @@ public sealed class DeclineRunner(
         }
 
         var planned = invites
+            .Where(invite => invite.Start > now)
             .Select(invite => new PlannedResponse(invite, decider.Decide(invite, hours, handleCreatedAfter)))
             .Where(p => p.Decision != Decision.None)
             .OrderBy(p => p.Invite.Start)
@@ -106,8 +107,11 @@ public sealed class DeclineRunner(
 
     private Instant HandleCreatedAfter(bool dryRun, Instant now)
     {
-        var firstRun = dryRun ? marker.Read() ?? now : marker.GetOrCreate(now);
-        return settings.HandleExistingInvites ? Instant.MinValue : firstRun;
+        if (settings.HandleExistingInvites)
+        {
+            return Instant.MinValue;
+        }
+        return dryRun ? marker.Read() ?? now : marker.GetOrCreate(now);
     }
 
     private async Task<RunResult> RespondAllAsync(IReadOnlyList<PlannedResponse> planned, CancellationToken ct)
@@ -117,6 +121,7 @@ public sealed class DeclineRunner(
         var failed = 0;
         foreach (var p in planned)
         {
+            ct.ThrowIfCancellationRequested();
             try
             {
                 await mailbox.RespondAsync(p.Invite.EventId, p.Decision, settings.Message, ct);

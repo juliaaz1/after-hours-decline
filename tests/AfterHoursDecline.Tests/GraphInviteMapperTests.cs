@@ -109,6 +109,36 @@ public sealed class GraphInviteMapperTests
     }
 
     [Fact]
+    public void Map_NoCreatedDateTime_IsMalformed()
+    {
+        var e = Fixture("timed-1");
+        e.CreatedDateTime = null;
+
+        Assert.Null(GraphInviteMapper.Map(e));
+    }
+
+    [Fact]
+    public void IsPendingInvite_ResponseNotRequested_IsFalse()
+    {
+        var e = Fixture("timed-1");
+        e.ResponseRequested = false;
+
+        Assert.False(GraphInviteMapper.IsPendingInvite(e));
+        e.ResponseRequested = true;
+        Assert.True(GraphInviteMapper.IsPendingInvite(e));
+    }
+
+    [Fact]
+    public void IsPendingInvite_NoOrganizerAddress_IsFalse()
+    {
+        Assert.False(GraphInviteMapper.IsPendingInvite(Fixture("no-subject-no-organizer")));
+        Assert.False(GraphInviteMapper.IsPendingInvite(Fixture("organizer-without-address")));
+        var blank = Fixture("timed-1");
+        blank.Organizer!.EmailAddress!.Address = "  ";
+        Assert.False(GraphInviteMapper.IsPendingInvite(blank));
+    }
+
+    [Fact]
     public void IsPendingInvite_UnansweredInviteFromSomeoneElse_IsTrue()
     {
         var e = Fixture("timed-1");

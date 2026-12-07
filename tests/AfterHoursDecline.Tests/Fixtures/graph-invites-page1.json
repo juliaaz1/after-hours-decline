@@ -104,6 +104,34 @@
       "createdDateTime": "2026-12-05T10:00:00Z",
       "responseStatus": { "response": "none", "time": "0001-01-01T00:00:00Z" },
       "organizer": { "emailAddress": { "name": "Pat Sample", "address": "pat@example.com" } }
+    },
+    {
+      "id": "response-not-requested",
+      "subject": "FYI only",
+      "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "responseRequested": false,
+      "type": "singleInstance",
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "none", "time": "0001-01-01T00:00:00Z" },
+      "organizer": { "emailAddress": { "name": "Pat Sample", "address": "pat@example.com" } }
+    },
+    {
+      "id": "no-organizer-address",
+      "subject": "Organizer unknown",
+      "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "responseRequested": true,
+      "type": "singleInstance",
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "none", "time": "0001-01-01T00:00:00Z" },
+      "organizer": { "emailAddress": { "name": "Someone" } }
     }
   ]
 }

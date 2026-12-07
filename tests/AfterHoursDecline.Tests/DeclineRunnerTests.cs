@@ -80,8 +80,9 @@ public sealed class DeclineRunnerTests : IDisposable
         ResponseAction action = ResponseAction.Decline,
         bool handleExistingInvites = false,
         int maxResponsesPerRun = 20,
-        string? message = Message) =>
-        new(60, 5, action, PartlyOutsidePolicy.Ignore, message, handleExistingInvites, maxResponsesPerRun, new AllowList([], [], []));
+        string? message = Message,
+        PartlyOutsidePolicy partlyOutside = PartlyOutsidePolicy.Ignore) =>
+        new(60, 5, action, partlyOutside, message, handleExistingInvites, maxResponsesPerRun, new AllowList([], [], []));
 
     private DeclineRunner Runner(DeclineSettings? settings = null)
     {
@@ -339,14 +340,71 @@ public sealed class DeclineRunnerTests : IDisposable
     }
 
     [Fact]
-    public async Task FirstRealRun_HandleExistingInvites_AnswersOlderInvitesAndStillCreatesMarker()
+    public async Task FirstRealRun_HandleExistingInvites_AnswersOlderInvitesAndCreatesNoMarker()
     {
         _mailbox.Invites.AddRange([Weekend(), Evening()]);
 
         var result = await Runner(Settings(handleExistingInvites: true)).RunOnceAsync(false, CancellationToken.None);
 
         Assert.Equal(new RunResult(2, 0, 0, false), result);
-        Assert.Equal(Now, new FirstRunMarker(_dataDir).Read());
+        Assert.False(File.Exists(MarkerPath));
+    }
+
+    [Fact]
+    public async Task RunOnce_HandleExistingInvites_DoesNotReadACorruptMarker()
+    {
+        Directory.CreateDirectory(_dataDir);
+        File.WriteAllText(MarkerPath, "not a time");
+        _mailbox.Invites.AddRange([Weekend(), Evening()]);
+
+        var real = await Runner(Settings(handleExistingInvites: true)).RunOnceAsync(false, CancellationToken.None);
+        var dry = await Runner(Settings(handleExistingInvites: true)).RunOnceAsync(true, CancellationToken.None);
+
+        Assert.Equal(new RunResult(2, 0, 0, false), real);
+        Assert.Equal(new RunResult(2, 0, 0, false), dry);
+        Assert.Equal("not a time", File.ReadAllText(MarkerPath));
+    }
+
+    [Fact]
+    public async Task RunOnce_InviteAlreadyStarted_IsLeftAlone()
+    {
+        WriteMarker(MarkerTime);
+        var started = Timed("evt-started-0a1b", Now - Duration.FromHours(2), Now + Duration.FromHours(1), "Early call", "pat@example.com");
+        var startsNow = Timed("evt-now-0a1c", Now, Now + Duration.FromHours(9), "Long call", "pat@example.com");
+        var later = Timed("evt-later-0a1d", Local(12, 7, 16, 30), Local(12, 7, 17, 30), "Late call", "pat@example.com");
+        _mailbox.Invites.AddRange([started, startsNow, later]);
+        var settings = Settings(partlyOutside: PartlyOutsidePolicy.Decline);
+
+        var result = await Runner(settings).RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 0, 0, false), result);
+        Assert.Equal("evt-later-0a1d", Assert.Single(_mailbox.Responses).EventId);
+        Assert.Equal(Decision.Decline, new InviteDecider(settings).Decide(started, MondayToFriday, MarkerTime));
+    }
+
+    [Fact]
+    public async Task RunOnce_CancelledWhileResponding_StopsAndSendsNoMore()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([Weekend(), Evening(), WeekendAllDay()]);
+        using var cts = new CancellationTokenSource();
+        _mailbox.AfterRespond = _ => cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Runner().RunOnceAsync(false, cts.Token));
+
+        Assert.Single(_mailbox.Responses);
+        Assert.DoesNotContain(_logger.Entries, e => e.Level >= LogLevel.Warning);
+    }
+
+    [Theory]
+    [InlineData(2, 1, 0, false, 0)]
+    [InlineData(0, 0, 0, false, 0)]
+    [InlineData(1, 0, 1, false, 1)]
+    [InlineData(0, 0, 0, true, 1)]
+    public void RunResult_ExitCode_IsOneWhenSkippedOrAnyResponseFailed(
+        int declined, int tentative, int failed, bool skipped, int exitCode)
+    {
+        Assert.Equal(exitCode, new RunResult(declined, tentative, failed, skipped).ExitCode);
     }
 
     [Fact]

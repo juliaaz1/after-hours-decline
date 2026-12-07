@@ -81,7 +81,7 @@ try
         return Constants.ExitOk;
     }
     var result = await runner.RunOnceAsync(command == Constants.CommandDryRun, cts.Token);
-    return result.Skipped || result.Failed > 0 ? Constants.ExitFailed : Constants.ExitOk;
+    return result.ExitCode;
 }
 catch (OperationCanceledException) when (cts.IsCancellationRequested)
 {

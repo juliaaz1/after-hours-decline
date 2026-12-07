@@ -2,10 +2,13 @@ using System.Net;
 using System.Text.Json;
 using AfterHoursDecline.Deciding;
 using AfterHoursDecline.Graph;
+using AfterHoursDecline.Running;
+using AfterHoursDecline.Settings;
 using Microsoft.Graph;
 using Microsoft.Graph.Models.ODataErrors;
 using Microsoft.Kiota.Abstractions.Authentication;
 using NodaTime;
+using NodaTime.Testing;
 
 namespace AfterHoursDecline.Tests;
 
@@ -63,7 +66,7 @@ public sealed class GraphMailboxTests
     }
 
     [Fact]
-    public async Task ReadPendingInvites_SendsWindowAndSelect()
+    public async Task ReadPendingInvites_SendsWindowAndTopWithoutSelect()
     {
         var (mailbox, handler, _) = Create();
 
@@ -74,9 +77,115 @@ public sealed class GraphMailboxTests
         var query = Uri.UnescapeDataString(first.Url.Query);
         Assert.Contains("startDateTime=2026-12-07T17:00:00", query);
         Assert.Contains("endDateTime=2027-02-05T17:00:00", query);
-        Assert.Contains(
-            "$select=id,subject,start,end,isAllDay,isOrganizer,responseStatus,organizer,isCancelled,createdDateTime,type",
-            query);
+        Assert.Contains("$top=200", query);
+        Assert.DoesNotContain("$select", query);
+    }
+
+    [Fact]
+    public async Task ReadPendingInvites_SameIdOnTwoPages_KeepsTheFirst()
+    {
+        var (mailbox, _, _) = Create();
+
+        var invites = await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None);
+
+        var invite = Assert.Single(invites, i => i.EventId == "inv-pending");
+        Assert.Equal("Quarterly budget review", invite.Subject);
+        Assert.Equal(Instant.FromUtc(2026, 12, 12, 15, 30), invite.Start);
+    }
+
+    [Fact]
+    public async Task Run_SameIdOnTwoPages_SendsOneResponse()
+    {
+        var (mailbox, handler, _) = Create((request, _) =>
+            request.Method != HttpMethod.Get ? FakeResponse.Accepted()
+            : request.RequestUri!.AbsolutePath.EndsWith("/workingHours") ? FakeResponse.Ok(Fixture("graph-working-hours.json"))
+            : FakeResponse.Ok(request.RequestUri.Query.Contains("skiptoken")
+                ? Fixture("graph-invites-page2.json")
+                : Fixture("graph-invites-page1.json")));
+        var settings = new DeclineSettings(
+            60, 5, ResponseAction.Decline, PartlyOutsidePolicy.Ignore, null, true, 20, new AllowList([], [], []));
+        var runner = new DeclineRunner(
+            mailbox,
+            new InviteDecider(settings),
+            settings,
+            new FirstRunMarker(Path.Combine(Path.GetTempPath(), "ahd-unused", Guid.NewGuid().ToString("N"))),
+            new FakeClock(From),
+            new StringWriter(),
+            new CapturingLogger<DeclineRunner>());
+
+        var result = await runner.RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 0, 0, false), result);
+        var post = Assert.Single(handler.Requests, r => r.Method == HttpMethod.Post);
+        Assert.Equal("/v1.0/me/events/inv-pending/decline", post.Url.AbsolutePath);
+    }
+
+    private static string OneInvitePage(string? nextLink)
+    {
+        var link = nextLink is null ? string.Empty : $"\"@odata.nextLink\": \"{nextLink}\",";
+        return $$"""
+            {
+              {{link}}
+              "value": [
+                {
+                  "id": "evt-1",
+                  "subject": "Planning",
+                  "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+                  "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+                  "isAllDay": false,
+                  "isOrganizer": false,
+                  "isCancelled": false,
+                  "createdDateTime": "2026-12-05T10:00:00Z",
+                  "responseStatus": { "response": "none" },
+                  "organizer": { "emailAddress": { "address": "pat@example.com" } }
+                }
+              ]
+            }
+            """;
+    }
+
+    [Fact]
+    public async Task ReadPendingInvites_RepeatedNextLink_Throws()
+    {
+        var (mailbox, handler, _) = Create((_, _) =>
+            FakeResponse.Ok(OneInvitePage("https://graph.microsoft.com/v1.0/me/calendarView?$skiptoken=same")));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None));
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task ReadPendingInvites_MoreThanMaxPages_Throws()
+    {
+        var page = 0;
+        var (mailbox, handler, _) = Create((_, _) =>
+        {
+            page++;
+            return FakeResponse.Ok(OneInvitePage($"https://graph.microsoft.com/v1.0/me/calendarView?$skiptoken=p{page}"));
+        });
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None));
+        Assert.Equal(50, Constants.GraphMaxPages);
+        Assert.Equal(Constants.GraphMaxPages, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task ReadPendingInvites_ExactlyMaxPages_Succeeds()
+    {
+        var page = 0;
+        var (mailbox, handler, _) = Create((_, _) =>
+        {
+            page++;
+            return FakeResponse.Ok(OneInvitePage(
+                page < Constants.GraphMaxPages ? $"https://graph.microsoft.com/v1.0/me/calendarView?$skiptoken=p{page}" : null));
+        });
+
+        var invites = await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None);
+
+        Assert.Single(invites);
+        Assert.Equal(Constants.GraphMaxPages, handler.Requests.Count);
     }
 
     [Fact]

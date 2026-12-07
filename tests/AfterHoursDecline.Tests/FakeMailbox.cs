@@ -25,6 +25,8 @@ public sealed class FakeMailbox(WorkingHours hours) : IMailbox
 
     public Func<string, Exception?> RespondError { get; set; } = _ => null;
 
+    public Action<string> AfterRespond { get; set; } = _ => { };
+
     public Task<IReadOnlyList<Invite>> ReadPendingInvitesAsync(Instant from, Instant to, CancellationToken ct)
     {
         Reads.Add(new ReadRange(from, to));
@@ -53,6 +55,7 @@ public sealed class FakeMailbox(WorkingHours hours) : IMailbox
             throw error;
         }
         Responses.Add(new SentResponse(eventId, decision, message));
+        AfterRespond(eventId);
         return Task.CompletedTask;
     }
 }
