@@ -33,6 +33,14 @@ public sealed class ErrorTextTests
     }
 
     [Fact]
+    public void Describe_InvalidData_GivesItsMessage()
+    {
+        Assert.Equal(
+            "The calendar has more than 50 pages.",
+            ErrorText.Describe(new InvalidDataException("The calendar has more than 50 pages.")));
+    }
+
+    [Fact]
     public void Describe_OtherError_GivesTypeOnly()
     {
         Assert.Equal(nameof(InvalidOperationException), ErrorText.Describe(new InvalidOperationException("secret Dentist")));

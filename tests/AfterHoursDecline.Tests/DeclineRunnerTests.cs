@@ -91,6 +91,15 @@ public sealed class DeclineRunnerTests : IDisposable
             _mailbox, new InviteDecider(s), s, new FirstRunMarker(_dataDir), new FakeClock(Now), _stdout, _logger);
     }
 
+    private const string HoursLine = "Working hours: Mon, Tue, Wed, Thu, Fri 08:00-17:00 America/Los_Angeles";
+
+    private IReadOnlyList<string> AnswerLines()
+    {
+        var lines = _stdout.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(HoursLine, lines[0]);
+        return lines.Skip(1).ToList();
+    }
+
     private void WriteMarker(Instant at)
     {
         Directory.CreateDirectory(_dataDir);
@@ -185,13 +194,13 @@ public sealed class DeclineRunnerTests : IDisposable
     public async Task RunOnce_InviteReadFails_SkipsWithNoResponses()
     {
         WriteMarker(MarkerTime);
-        _mailbox.InvitesError = new InvalidDataException("Quarterly budget review");
+        _mailbox.InvitesError = new HttpRequestException("Quarterly budget review");
 
         var result = await Runner().RunOnceAsync(false, CancellationToken.None);
 
         Assert.Equal(new RunResult(0, 0, 0, true), result);
         Assert.Empty(_mailbox.Responses);
-        Assert.Contains(nameof(InvalidDataException), _logger.AllText());
+        Assert.Contains(nameof(HttpRequestException), _logger.AllText());
         Assert.DoesNotContain("Quarterly", _logger.AllText());
     }
 
@@ -258,7 +267,7 @@ public sealed class DeclineRunnerTests : IDisposable
         Assert.Equal(new RunResult(3, 0, 0, false), result);
         Assert.Equal(
             ["decline 2026-12-09 18:00", "decline 2026-12-12 all day", "decline 2026-12-12 07:30"],
-            _stdout.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+            AnswerLines());
         AssertNoPrivateText(_stdout.ToString());
         AssertNoPrivateText(_logger.AllText());
     }
@@ -271,7 +280,7 @@ public sealed class DeclineRunnerTests : IDisposable
 
         await Runner(Settings(ResponseAction.Tentative)).RunOnceAsync(true, CancellationToken.None);
 
-        Assert.Equal("tentative 2026-12-09 18:00", _stdout.ToString().Trim());
+        Assert.Equal(["tentative 2026-12-09 18:00"], AnswerLines());
     }
 
     [Fact]
@@ -284,7 +293,7 @@ public sealed class DeclineRunnerTests : IDisposable
         Assert.Equal(new RunResult(1, 0, 0, false), result);
         Assert.Equal(
             ["decline 2026-12-09 18:00", "held decline 2026-12-12 07:30"],
-            _stdout.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+            AnswerLines());
         Assert.Empty(_mailbox.Responses);
         Assert.False(File.Exists(MarkerPath));
         Assert.False(Directory.Exists(_dataDir));
@@ -298,7 +307,7 @@ public sealed class DeclineRunnerTests : IDisposable
         var result = await Runner().RunOnceAsync(true, CancellationToken.None);
 
         Assert.Equal(new RunResult(0, 0, 0, false), result);
-        Assert.Equal("held decline 2026-12-12 07:30", _stdout.ToString().Trim());
+        Assert.Equal(["held decline 2026-12-12 07:30"], AnswerLines());
         Assert.Empty(_mailbox.Responses);
         Assert.False(File.Exists(MarkerPath));
         Assert.False(Directory.Exists(_dataDir));
@@ -335,7 +344,7 @@ public sealed class DeclineRunnerTests : IDisposable
         Assert.Equal(new RunResult(0, 1, 0, false), result);
         Assert.Equal(
             ["tentative 2026-12-09 18:00", "held tentative 2026-12-12 all day", "held tentative 2026-12-12 07:30"],
-            _stdout.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+            AnswerLines());
         Assert.Empty(_mailbox.Responses);
         Assert.DoesNotContain(_logger.Entries, e => e.Level == LogLevel.Error);
     }
@@ -353,7 +362,7 @@ public sealed class DeclineRunnerTests : IDisposable
         Assert.Single(_logger.Entries, e => e.Level == LogLevel.Error);
         Assert.Equal(
             ["decline 2026-12-09 18:00", "decline 2026-12-12 07:30"],
-            _stdout.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+            AnswerLines());
     }
 
     [Fact]
@@ -431,7 +440,7 @@ public sealed class DeclineRunnerTests : IDisposable
 
         Assert.Equal(new RunResult(1, 0, 0, false), result);
         Assert.Equal("evt-later-0a1d", Assert.Single(_mailbox.Responses).EventId);
-        Assert.Equal(Decision.Decline, new InviteDecider(settings).Decide(started, MondayToFriday, MarkerTime));
+        Assert.Equal(Decision.Decline, new InviteDecider(settings).Decide(started, MondayToFriday));
     }
 
     [Fact]
@@ -445,7 +454,10 @@ public sealed class DeclineRunnerTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Runner().RunOnceAsync(false, cts.Token));
 
         Assert.Single(_mailbox.Responses);
-        Assert.DoesNotContain(_logger.Entries, e => e.Level >= LogLevel.Warning);
+        Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Warning && e.Message == "Run stopped: 1 declined, 0 tentative before stopping");
+        Assert.DoesNotContain(_logger.Entries, e => e.Message.Contains("failed"));
+        Assert.DoesNotContain(_logger.Entries, e => e.Message.StartsWith("Run finished"));
+        AssertNoPrivateText(_logger.AllText());
     }
 
     [Theory]
@@ -523,4 +535,88 @@ public sealed class DeclineRunnerTests : IDisposable
         Assert.Equal(2, _mailbox.Reads.Count);
         Assert.Equal("evt-weekend-7f3a", Assert.Single(_mailbox.Responses).EventId);
     }
+
+    [Fact]
+    public async Task RunOnce_LogsTheWorkingHoursItRead()
+    {
+        WriteMarker(MarkerTime);
+
+        await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Information && e.Message == HoursLine);
+        Assert.Empty(_stdout.ToString());
+    }
+
+    [Fact]
+    public async Task DryRun_PrintsTheWorkingHoursLineFirst()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.Add(Evening());
+
+        await Runner().RunOnceAsync(true, CancellationToken.None);
+
+        Assert.Equal(
+            [HoursLine, "decline 2026-12-09 18:00"],
+            _stdout.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+        Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Information && e.Message == HoursLine);
+    }
+
+    [Fact]
+    public async Task WorkingHoursLine_ListsDaysFromMondayWithTimesAndZone()
+    {
+        var hours = new WorkingHours(
+            new HashSet<IsoDayOfWeek> { IsoDayOfWeek.Sunday, IsoDayOfWeek.Saturday, IsoDayOfWeek.Monday },
+            new LocalTime(22, 0),
+            new LocalTime(6, 30),
+            DateTimeZoneProviders.Tzdb["Asia/Tokyo"]);
+        var settings = Settings(handleExistingInvites: true);
+        var runner = new DeclineRunner(
+            new FakeMailbox(hours), new InviteDecider(settings), settings, new FirstRunMarker(_dataDir), new FakeClock(Now), _stdout, _logger);
+
+        await runner.RunOnceAsync(true, CancellationToken.None);
+
+        Assert.Equal("Working hours: Mon, Sat, Sun 22:00-06:30 Asia/Tokyo", _stdout.ToString().Trim());
+    }
+
+    [Fact]
+    public async Task RunOnce_CreatedExactlyAtFirstRunIsAnswered_OneTickEarlierIsNot()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([Weekend(MarkerTime), Evening(MarkerTime - Duration.Epsilon)]);
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 0, 0, false), result);
+        Assert.Equal("evt-weekend-7f3a", Assert.Single(_mailbox.Responses).EventId);
+    }
+
+    [Fact]
+    public async Task RunOnce_AllDayInviteAlreadyStartedEastOfUtc_IsLeftAlone()
+    {
+        var tokyo = DateTimeZoneProviders.Tzdb["Asia/Tokyo"];
+        var mailbox = new FakeMailbox(MondayToFriday with { Zone = tokyo });
+        var saturday = new LocalDate(2026, 12, 12);
+        mailbox.Invites.AddRange([AllDayOn("evt-saturday-1e2f", saturday), AllDayOn("evt-sunday-3a4b", saturday.PlusDays(1))]);
+        var saturday8amTokyo = new LocalDateTime(2026, 12, 12, 8, 0).InZoneStrictly(tokyo).ToInstant();
+        var settings = Settings(handleExistingInvites: true);
+        var runner = new DeclineRunner(
+            mailbox, new InviteDecider(settings), settings, new FirstRunMarker(_dataDir), new FakeClock(saturday8amTokyo), _stdout, _logger);
+
+        var result = await runner.RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 0, 0, false), result);
+        Assert.Equal("evt-sunday-3a4b", Assert.Single(mailbox.Responses).EventId);
+    }
+
+    private static Invite AllDayOn(string id, LocalDate day) =>
+        new(
+            id,
+            day.AtStartOfDayInZone(DateTimeZone.Utc).ToInstant(),
+            day.PlusDays(1).AtStartOfDayInZone(DateTimeZone.Utc).ToInstant(),
+            true,
+            day,
+            day.PlusDays(1),
+            "Weekend retreat",
+            "kim@example.com",
+            CreatedAfterMarker);
 }

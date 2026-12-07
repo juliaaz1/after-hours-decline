@@ -13,9 +13,9 @@ public enum Decision
 
 public sealed class InviteDecider(DeclineSettings settings)
 {
-    public Decision Decide(Invite invite, WorkingHours hours, Instant handleCreatedAfter)
+    public Decision Decide(Invite invite, WorkingHours hours)
     {
-        if (invite.Created < handleCreatedAfter || IsAllowed(invite))
+        if (IsAllowed(invite))
         {
             return Decision.None;
         }

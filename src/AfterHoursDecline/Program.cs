@@ -34,6 +34,15 @@ if (command is not (Constants.CommandRun or Constants.CommandOnce or Constants.C
     return Constants.ExitFailed;
 }
 
+var extraArgs = args[1..];
+var deviceCodeSignIn = command == Constants.CommandSignIn && extraArgs is [Constants.DeviceCodeFlag];
+if (extraArgs.Length > 0 && !deviceCodeSignIn)
+{
+    Console.Error.WriteLine($"Unexpected argument '{extraArgs[0]}' after '{command}'.");
+    Console.Error.WriteLine(Help);
+    return Constants.ExitFailed;
+}
+
 using var loggerFactory = LoggerFactory.Create(b => b
     .AddSimpleConsole(o => o.TimestampFormat = "HH:mm:ss ")
     .AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace));
@@ -63,7 +72,7 @@ try
 
     if (command == Constants.CommandSignIn)
     {
-        await microsoft.SignInAsync(args.Contains(Constants.DeviceCodeFlag), cts.Token);
+        await microsoft.SignInAsync(deviceCodeSignIn, cts.Token);
         return Constants.ExitOk;
     }
 
@@ -73,7 +82,9 @@ try
         return Constants.ExitSettings;
     }
 
-    var runner = CreateRunner(settings, microsoft);
+    var dataDir = Environment.GetEnvironmentVariable(Constants.DataDirEnv) ?? Constants.DefaultDataDir;
+    using var runLock = RunLock.Acquire(dataDir);
+    var runner = CreateRunner(settings, microsoft, dataDir);
 
     if (command == Constants.CommandRun)
     {
@@ -85,7 +96,7 @@ try
 }
 catch (OperationCanceledException) when (cts.IsCancellationRequested)
 {
-    return Constants.ExitOk;
+    return ExitCodes.Cancelled(command);
 }
 catch (Exception ex)
 {
@@ -93,9 +104,8 @@ catch (Exception ex)
     return Constants.ExitFailed;
 }
 
-IRunner CreateRunner(DeclineSettings settings, MicrosoftSignIn signIn)
+IRunner CreateRunner(DeclineSettings settings, MicrosoftSignIn signIn, string dataDir)
 {
-    var dataDir = Environment.GetEnvironmentVariable(Constants.DataDirEnv) ?? Constants.DefaultDataDir;
     var client = new GraphServiceClient(signIn.CreateAuthProvider());
     var mailbox = new GraphMailbox(client, loggerFactory.CreateLogger<GraphMailbox>());
     return new DeclineRunner(

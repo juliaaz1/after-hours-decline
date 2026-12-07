@@ -46,6 +46,9 @@ public static class Constants
     public const string GraphErrorMappingKey = "XXX";
 
     public const string FirstRunFileName = "first-run.txt";
+    public const string RunLockFileName = "run.lock";
+    public const string WorkingHoursTimeFormat = "HH:mm";
+    public const string WorkingHoursPrefix = "Working hours: ";
     public const string MaxResponsesPerRunKey = "maxResponsesPerRun";
     public const string DryRunDateTimeFormat = "uuuu-MM-dd HH:mm";
     public const string DryRunDateFormat = "uuuu-MM-dd";

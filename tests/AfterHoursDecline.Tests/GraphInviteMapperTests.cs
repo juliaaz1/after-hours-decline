@@ -30,7 +30,7 @@ public sealed class GraphInviteMapperTests
 
     private static Decision Decide(Invite invite) =>
         new InviteDecider(new DeclineSettings(60, 5, ResponseAction.Decline, PartlyOutsidePolicy.Ignore, null, false, 20, new AllowList([], [], [])))
-            .Decide(invite, MondayToFriday, Instant.MinValue);
+            .Decide(invite, MondayToFriday);
 
     [Fact]
     public void Map_TimedEvent_ReadsUtcTimesAndFields()

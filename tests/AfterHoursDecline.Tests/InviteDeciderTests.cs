@@ -53,7 +53,7 @@ public sealed class InviteDeciderTests
             AfterFirstRun);
 
     private static Decision Decide(Invite invite, DeclineSettings? settings = null, WorkingHours? hours = null) =>
-        new InviteDecider(settings ?? Settings()).Decide(invite, hours ?? Weekdays8To5, FirstRun);
+        new InviteDecider(settings ?? Settings()).Decide(invite, hours ?? Weekdays8To5);
 
     [Fact]
     public void RecurringSeries_OnlyFridayOccurrencesOnADayOff_AreAnswered()
@@ -108,20 +108,11 @@ public sealed class InviteDeciderTests
     }
 
     [Fact]
-    public void FirstRun_OldPendingInvites_AreAnsweredOnlyWithMinValueCutoff()
+    public void CreationTime_DoesNotChangeTheDecision()
     {
-        var oldSaturdayInvite = Timed(At(12, 12, 10), At(12, 12, 11), created: FirstRun - Duration.FromDays(3));
+        var oldSaturdayInvite = Timed(At(12, 12, 10), At(12, 12, 11), created: FirstRun - Duration.FromDays(300));
 
-        Assert.Equal(Decision.None, new InviteDecider(Settings()).Decide(oldSaturdayInvite, Weekdays8To5, FirstRun));
-        Assert.Equal(
-            Decision.Decline,
-            new InviteDecider(Settings()).Decide(oldSaturdayInvite, Weekdays8To5, Instant.MinValue));
-    }
-
-    [Fact]
-    public void CreatedExactlyAtCutoff_IsHandled()
-    {
-        Assert.Equal(Decision.Decline, Decide(Timed(At(12, 12, 10), At(12, 12, 11), created: FirstRun)));
+        Assert.Equal(Decision.Decline, Decide(oldSaturdayInvite));
     }
 
     [Fact]

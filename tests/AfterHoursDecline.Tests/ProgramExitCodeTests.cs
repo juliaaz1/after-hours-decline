@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
+using AfterHoursDecline.Running;
 
 namespace AfterHoursDecline.Tests;
 
@@ -113,6 +114,52 @@ public sealed class ProgramExitCodeTests : IDisposable
 
         Assert.Equal(Constants.ExitSettings, result.ExitCode);
         Assert.Contains("horizonDays", result.Stderr);
+    }
+
+    [Theory]
+    [InlineData(Constants.CommandOnce, "--dry-run")]
+    [InlineData(Constants.CommandRun, "--dry-run")]
+    [InlineData(Constants.CommandDryRun, "extra")]
+    [InlineData(Constants.CommandSignIn, "--other")]
+    [InlineData(Constants.CommandSignIn, Constants.DeviceCodeFlag, Constants.DeviceCodeFlag)]
+    public async Task ExtraArgument_PrintsUsageAndExitsOne(params string[] args)
+    {
+        var result = await RunAppAsync(new Dictionary<string, string>(), args);
+
+        Assert.Equal(Constants.ExitFailed, result.ExitCode);
+        Assert.Contains("Unexpected argument", result.Stderr);
+        Assert.Contains("Usage:", result.Stderr);
+    }
+
+    [Fact]
+    public async Task SignInWithDeviceCode_IsAccepted()
+    {
+        var result = await RunAppAsync(new Dictionary<string, string>(), Constants.CommandSignIn, Constants.DeviceCodeFlag);
+
+        Assert.Equal(Constants.ExitSettings, result.ExitCode);
+        Assert.DoesNotContain("Unexpected argument", result.Stderr);
+        Assert.Contains(Constants.MsClientIdEnv, result.Stderr);
+    }
+
+    [Fact]
+    public async Task SecondCopyWithTheSameDataFolder_ExitsOneBeforeReadingAnything()
+    {
+        using var held = RunLock.Acquire(DataDir);
+
+        var result = await RunAppAsync(ValidEnvironment(), Constants.CommandDryRun);
+
+        Assert.Equal(Constants.ExitFailed, result.ExitCode);
+        Assert.Contains("already running", result.Stderr);
+        Assert.DoesNotContain("Reading working hours", result.Stderr);
+    }
+
+    [Theory]
+    [InlineData(Constants.CommandOnce, Constants.ExitFailed)]
+    [InlineData(Constants.CommandDryRun, Constants.ExitFailed)]
+    [InlineData(Constants.CommandRun, Constants.ExitOk)]
+    public void Cancelled_OnceAndDryRunExitOne_RunExitsZero(string command, int exitCode)
+    {
+        Assert.Equal(exitCode, ExitCodes.Cancelled(command));
     }
 
     [Fact]

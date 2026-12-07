@@ -39,6 +39,15 @@ public sealed class GraphMailboxTests
 
     private static FakeResponse WorkingHoursJson(string json) => FakeResponse.Ok(json);
 
+    private static void AssertNoInviteData(string text)
+    {
+        Assert.NotEqual(nameof(InvalidDataException), text);
+        foreach (var value in new[] { "evt-1", "no-end", "Planning", "No id", "No end", "example.com", "skiptoken", "2026-12" })
+        {
+            Assert.DoesNotContain(value, text);
+        }
+    }
+
     [Fact]
     public async Task ReadPendingInvites_KeepsOnlyUnansweredInvitesFromOthers()
     {
@@ -150,8 +159,9 @@ public sealed class GraphMailboxTests
         var (mailbox, handler, _) = Create((_, _) =>
             FakeResponse.Ok(OneInvitePage("https://graph.microsoft.com/v1.0/me/calendarView?$skiptoken=same")));
 
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
+        var invalid = await Assert.ThrowsAsync<InvalidDataException>(() =>
             mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None));
+        AssertNoInviteData(ErrorText.Describe(invalid));
         Assert.Equal(2, handler.Requests.Count);
     }
 
@@ -165,8 +175,9 @@ public sealed class GraphMailboxTests
             return FakeResponse.Ok(OneInvitePage($"https://graph.microsoft.com/v1.0/me/calendarView?$skiptoken=p{page}"));
         });
 
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
+        var invalid = await Assert.ThrowsAsync<InvalidDataException>(() =>
             mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None));
+        AssertNoInviteData(ErrorText.Describe(invalid));
         Assert.Equal(50, Constants.GraphMaxPages);
         Assert.Equal(Constants.GraphMaxPages, handler.Requests.Count);
     }
@@ -206,8 +217,9 @@ public sealed class GraphMailboxTests
     {
         var (mailbox, _, _) = Create((_, _) => FakeResponse.Ok(Fixture("graph-invites-all-malformed.json")));
 
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
+        var invalid = await Assert.ThrowsAsync<InvalidDataException>(() =>
             mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None));
+        AssertNoInviteData(ErrorText.Describe(invalid));
     }
 
     [Fact]

@@ -31,7 +31,7 @@ Example: your hours end at 17:00 and an invite runs from 16:30 to 17:30. By defa
    | `AHD_MS_CLIENT_ID` | Required. The application (client) ID of your Entra app. |
    | `AHD_MS_TENANT` | Optional. Your work tenant ID or domain. Default `organizations` (any work or school account). Use `consumers` for an Outlook.com account. A blank value counts as unset. |
    | `AHD_SETTINGS` | Optional. Path to the settings file. Default `./settings.yaml`. |
-   | `AHD_DATA_DIR` | Optional. Folder for the encrypted sign-in file and the first-run date. Default `./data`. |
+   | `AHD_DATA_DIR` | Optional. Folder for the encrypted sign-in file, the first-run date and the lock file. Default `./data`. |
 
    Create the encryption key once and keep it. In PowerShell:
 
@@ -49,9 +49,11 @@ Example: your hours end at 17:00 and an invite runs from 16:30 to 17:30. By defa
 
 3. Register your own app in Microsoft Entra. See [Connecting Outlook](#connecting-outlook-and-microsoft-365).
 
-4. Set your working hours in Outlook (Settings > Calendar > Working hours): the days, the start and end times and the time zone. The service reads them from there.
+4. Set your working hours in classic Outlook for Windows (File > Options > Calendar > Work time): the days, the start and end times and the time zone. The service reads them from there.
 
-   Microsoft's Graph documentation notes that working hours set in new Outlook or Outlook on the web aren't currently supported. Before you use `run`, check that the times `dry-run` lists match the hours you expect.
+   Microsoft's Graph documentation notes that working hours set in new Outlook or Outlook on the web aren't currently supported. Graph also gives one start time and one end time for all your working days, so different hours on different days aren't supported.
+
+   Before you use `run`, check what the service reads. The first line `dry-run` prints shows it, for example `Working hours: Mon, Tue, Wed, Thu, Fri 09:00-17:00 Europe/London`. Compare the days, times and time zone with what you expect. Every run also logs that line.
 
    If Outlook has a custom time zone for your working hours, the service logs a message that the zone isn't recognised and answers nothing. Pick a standard time zone in your Outlook working hours. The same happens if no working days are set: the message asks you to set your working hours in Outlook. With `run`, the service keeps running, logs the message and tries again at each poll. With `once` or `dry-run`, it exits with code 1.
 
@@ -68,6 +70,8 @@ Example: your hours end at 17:00 and an invite runs from 16:30 to 17:30. By defa
    | `maxResponsesPerRun` | 1 to 500, default 20. See [The response cap](#the-response-cap). |
    | `allow` | Invites from these `organizers` (email addresses), from these `domains` (for example `example.com`) or with a subject that contains one of the `titleContains` words are never answered. Matching ignores case. |
 
+   The settings are read when the program starts. After you change `settings.yaml`, restart `run`.
+
 6. Sign in:
 
    ```
@@ -82,7 +86,7 @@ Example: your hours end at 17:00 and an invite runs from 16:30 to 17:30. By defa
    after-hours-decline dry-run
    ```
 
-   Each line shows the action and the start time in your Outlook working-hours time zone, such as `decline 2026-03-14 10:00`. An all-day invite shows its first day, such as `decline 2026-03-14 all day`. It never prints the title of a meeting.
+   The first line shows the working hours the service read (see step 4). Each line after it shows the action and the start time in your Outlook working-hours time zone, such as `decline 2026-03-14 10:00`. An all-day invite shows its first day, such as `decline 2026-03-14 all day`. It never prints the title of a meeting.
 
    Before the first real run, the invites you already have are held back by the first run (see [First run](#first-run)). `dry-run` still lists the ones it would answer, as `held` lines such as `held decline 2026-03-14 10:00`, so you can check them against your working hours. A real run leaves them alone.
 
@@ -102,7 +106,9 @@ Commands:
 | `dry-run` | Prints the answers a run would send and sends nothing. |
 | `sign-in [--device-code]` | Signs in and saves the token. |
 
-Ctrl+C and SIGTERM stop the program.
+Ctrl+C and SIGTERM stop the program. If that happens while it is answering, it logs how many invites it answered before it stopped. A stopped `once` or `dry-run` exits with code 1.
+
+Each command takes no other arguments. The only exception is `--device-code` after `sign-in`. Anything else prints the usage and exits with code 1.
 
 ## Connecting Outlook and Microsoft 365
 
@@ -120,7 +126,7 @@ Leave `AHD_MS_TENANT` unset to use the default `organizations`, which accepts an
 
 For an Outlook.com account, set `AHD_MS_TENANT=consumers` before you run `after-hours-decline sign-in`.
 
-Work and school accounts need admin approval. If sign-in says "Need admin approval", someone with the Global Administrator, Application Administrator or Cloud Application Administrator role approves the app once. In the Entra admin center they go to App registrations > All applications > your app > API permissions and choose `Grant admin consent for <your organization>`. Being an administrator of your own computer is not enough.
+A work or school account may need admin approval, depending on whether your tenant lets users approve apps themselves. If sign-in says "Need admin approval", someone with the Global Administrator, Application Administrator or Cloud Application Administrator role approves the app once. In the Entra admin center they go to App registrations > All applications > your app > API permissions and choose `Grant admin consent for <your organization>`. Being an administrator of your own computer is not enough.
 
 ### Where to sign in
 
@@ -144,12 +150,12 @@ If `first-run.txt` can't be read, delete it. The next real run records a new tim
 
 ### The response cap
 
-`maxResponsesPerRun` (default 20) protects you from a mistake such as wrong working hours. If one run would answer more invites than that, it answers none, logs how many it would have answered and exits with code 1 for `once` and `dry-run`. `dry-run` still prints the list. In `run` it tries again on the next poll.
+`maxResponsesPerRun` (default 20) limits how many invites a single run can answer, so one run can't send a large burst of answers. It doesn't check that your working hours are right. The `dry-run` check in [Setup](#setup) step 4 does that. If one run would answer more invites than the cap, it answers none, logs how many it would have answered and exits with code 1 for `once` and `dry-run`. `dry-run` still prints the list. In `run` it tries again on the next poll.
 
 When this happens:
 
-1. Run `after-hours-decline dry-run` and look at the list.
-2. If the times are wrong, fix your working hours in Outlook.
+1. Run `after-hours-decline dry-run` and look at the `Working hours:` line and the list.
+2. If the hours or times are wrong, fix your working hours in Outlook.
 3. If the list is what you expect, raise `maxResponsesPerRun` in `settings.yaml` (up to 500), or let it answer in smaller batches by lowering `horizonDays`.
 
 ### What it never answers
@@ -171,6 +177,8 @@ If an answer fails, the service logs a warning and tries that invite again on th
 ## Running it
 
 It needs any always-on machine: a home server, a small cloud container or your own PC.
+
+Only one copy runs at a time for each data folder. While `run`, `once` or `dry-run` is running, it holds the lock file `run.lock` in the data folder. A second copy with the same data folder logs that another copy is already running and exits with code 1. To use `dry-run` or `once` while the service is running, stop the service first.
 
 ### Single executable
 
@@ -198,20 +206,20 @@ The `/data` volume holds `settings.yaml` and the encrypted sign-in file. Sign in
 
 On Linux, the data folder you mount must be writable by the container user (`$APP_UID`, usually 1654), for example `chown 1654 /path/to/data`.
 
-Run another command by adding it at the end, for example `docker run --rm -v /path/to/data:/data -e ... after-hours-decline dry-run`.
+Run another command by adding it at the end, for example `docker run --rm -v /path/to/data:/data -e ... after-hours-decline dry-run`. Stop the service container first (`docker stop after-hours-decline`), because only one copy can use the data folder at a time.
 
 ### If it stops
 
 Nothing breaks. Answers already sent stay, and invites that arrived meanwhile are handled the next time it runs.
 
-If it can't read your working hours or your calendar, it answers nothing for that run and logs why. Logs go to stderr and hold counts and dates only, never meeting titles, names or addresses.
+If it can't read your working hours or your calendar, it answers nothing for that run and logs why. Logs go to stderr and hold counts, dates and your working hours only, never meeting titles, names or addresses.
 
 Exit codes:
 
 | Code | Meaning |
 |---|---|
 | 0 | Success. |
-| 1 | A failure. The run was skipped (a read failed or the response cap was hit), an answer failed, sign-in failed or you typed an unknown command. |
+| 1 | A failure. The run was skipped (a read failed or the response cap was hit), an answer failed, sign-in failed, another copy is already running with the same data folder, a `once` or `dry-run` was stopped, or you typed an unknown command or an extra argument. |
 | 2 | A settings problem: a missing or invalid environment variable or an invalid `settings.yaml`. The message says which. |
 
 In `run` mode a failed poll doesn't stop the service. It logs the problem and tries again at the next poll.

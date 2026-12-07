@@ -20,12 +20,31 @@ public sealed class DeclineRunner(
         LocalDateTimePattern.CreateWithInvariantCulture(Constants.DryRunDateTimeFormat);
     private static readonly LocalDatePattern DatePattern =
         LocalDatePattern.CreateWithInvariantCulture(Constants.DryRunDateFormat);
+    private static readonly LocalTimePattern TimePattern =
+        LocalTimePattern.CreateWithInvariantCulture(Constants.WorkingHoursTimeFormat);
 
     private readonly ILogger<DeclineRunner> _logger = logger;
 
     internal Func<TimeSpan, CancellationToken, Task> Delay { get; set; } = (delay, ct) => Task.Delay(delay, ct);
 
     public async Task<RunResult> RunOnceAsync(bool dryRun, CancellationToken ct)
+    {
+        var counts = new ResponseCounts();
+        try
+        {
+            return await RunCoreAsync(dryRun, counts, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(
+                "Run stopped: {Declined} declined, {Tentative} tentative before stopping",
+                counts.Declined,
+                counts.Tentative);
+            throw;
+        }
+    }
+
+    private async Task<RunResult> RunCoreAsync(bool dryRun, ResponseCounts counts, CancellationToken ct)
     {
         var now = clock.GetCurrentInstant();
         var handleCreatedAfter = HandleCreatedAfter(dryRun, now);
@@ -41,6 +60,13 @@ public sealed class DeclineRunner(
             return Skipped();
         }
 
+        var hoursText = DescribeHours(hours);
+        _logger.LogInformation(Constants.WorkingHoursPrefix + "{WorkingHours}", hoursText);
+        if (dryRun)
+        {
+            stdout.WriteLine(Constants.WorkingHoursPrefix + hoursText);
+        }
+
         IReadOnlyList<Invite> invites;
         try
         {
@@ -53,8 +79,8 @@ public sealed class DeclineRunner(
         }
 
         var wouldAnswer = invites
-            .Where(invite => invite.Start > now)
-            .Select(invite => new PlannedResponse(invite, decider.Decide(invite, hours, Instant.MinValue)))
+            .Where(invite => StartsAt(invite, hours.Zone) > now)
+            .Select(invite => new PlannedResponse(invite, decider.Decide(invite, hours)))
             .Where(p => p.Decision != Decision.None)
             .OrderBy(p => p.Invite.Start)
             .ToList();
@@ -87,7 +113,7 @@ public sealed class DeclineRunner(
             return Skipped();
         }
 
-        var result = dryRun ? CountPlanned(planned) : await RespondAllAsync(planned, ct);
+        var result = dryRun ? CountPlanned(planned) : await RespondAllAsync(planned, counts, ct);
         _logger.LogInformation(
             "Run finished: {Declined} declined, {Tentative} tentative, dry run {DryRun}",
             result.Declined,
@@ -123,11 +149,9 @@ public sealed class DeclineRunner(
         return dryRun ? marker.Read() ?? now : marker.GetOrCreate(now);
     }
 
-    private async Task<RunResult> RespondAllAsync(IReadOnlyList<PlannedResponse> planned, CancellationToken ct)
+    private async Task<RunResult> RespondAllAsync(
+        IReadOnlyList<PlannedResponse> planned, ResponseCounts counts, CancellationToken ct)
     {
-        var declined = 0;
-        var tentative = 0;
-        var failed = 0;
         foreach (var p in planned)
         {
             ct.ThrowIfCancellationRequested();
@@ -136,20 +160,31 @@ public sealed class DeclineRunner(
                 await mailbox.RespondAsync(p.Invite.EventId, p.Decision, settings.Message, ct);
                 if (p.Decision == Decision.Decline)
                 {
-                    declined++;
+                    counts.Declined++;
                 }
                 else
                 {
-                    tentative++;
+                    counts.Tentative++;
                 }
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                failed++;
+                counts.Failed++;
                 _logger.LogWarning("Answering an invite failed: {Reason}", ErrorText.Describe(ex));
             }
         }
-        return new RunResult(declined, tentative, failed, false);
+        return new RunResult(counts.Declined, counts.Tentative, counts.Failed, false);
+    }
+
+    private static Instant StartsAt(Invite invite, DateTimeZone zone) =>
+        invite.IsAllDay && invite.AllDayStart is { } day
+            ? day.AtStartOfDayInZone(zone).ToInstant()
+            : invite.Start;
+
+    private static string DescribeHours(WorkingHours hours)
+    {
+        var days = hours.Days.Order().Select(d => d.ToString()[..3]);
+        return $"{string.Join(", ", days)} {TimePattern.Format(hours.Start)}-{TimePattern.Format(hours.End)} {hours.Zone.Id}";
     }
 
     private static RunResult CountPlanned(IReadOnlyList<PlannedResponse> planned) =>
@@ -173,4 +208,13 @@ public sealed class DeclineRunner(
     }
 
     private sealed record PlannedResponse(Invite Invite, Decision Decision);
+
+    private sealed class ResponseCounts
+    {
+        public int Declined { get; set; }
+
+        public int Tentative { get; set; }
+
+        public int Failed { get; set; }
+    }
 }
