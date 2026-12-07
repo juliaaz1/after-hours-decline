@@ -63,7 +63,7 @@ Invites from people, domains or with words on the `allow` list are never touched
 
 - It reads your calendar and working hours through Microsoft Graph with your own sign-in.
 - Nothing is stored except that sign-in, encrypted on disk, and the date it first ran.
-- Its logs hold counts and dates only, never meeting titles, names or email addresses.
+- Its logs hold counts, dates and the working hours it read, never meeting titles, names or email addresses.
 
 ## Getting started
 

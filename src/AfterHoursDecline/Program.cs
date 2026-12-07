@@ -83,7 +83,7 @@ try
     }
 
     var dataDir = Environment.GetEnvironmentVariable(Constants.DataDirEnv) ?? Constants.DefaultDataDir;
-    using var runLock = RunLock.Acquire(dataDir);
+    using var runLock = command == Constants.CommandDryRun ? null : RunLock.Acquire(dataDir);
     var runner = CreateRunner(settings, microsoft, dataDir);
 
     if (command == Constants.CommandRun)

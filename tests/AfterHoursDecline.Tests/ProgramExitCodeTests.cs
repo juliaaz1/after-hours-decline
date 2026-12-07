@@ -142,15 +142,27 @@ public sealed class ProgramExitCodeTests : IDisposable
     }
 
     [Fact]
-    public async Task SecondCopyWithTheSameDataFolder_ExitsOneBeforeReadingAnything()
+    public async Task SecondCopyOfOnce_ExitsOneBeforeReadingAnything()
+    {
+        using var held = RunLock.Acquire(DataDir);
+
+        var result = await RunAppAsync(ValidEnvironment(), Constants.CommandOnce);
+
+        Assert.Equal(Constants.ExitFailed, result.ExitCode);
+        Assert.Contains("already running", result.Stderr);
+        Assert.DoesNotContain("Reading working hours", result.Stderr);
+    }
+
+    [Fact]
+    public async Task DryRun_WhileTheServiceHoldsTheLock_StillRuns()
     {
         using var held = RunLock.Acquire(DataDir);
 
         var result = await RunAppAsync(ValidEnvironment(), Constants.CommandDryRun);
 
-        Assert.Equal(Constants.ExitFailed, result.ExitCode);
-        Assert.Contains("already running", result.Stderr);
-        Assert.DoesNotContain("Reading working hours", result.Stderr);
+        Assert.DoesNotContain("already running", result.Stderr);
+        Assert.Contains("Reading working hours", result.Stderr);
+        Assert.Contains(Constants.CommandSignIn, result.Stderr);
     }
 
     [Theory]

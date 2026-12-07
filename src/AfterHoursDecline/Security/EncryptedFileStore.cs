@@ -15,7 +15,12 @@ public sealed class EncryptedFileStore(string path, byte[] key)
         {
             return null;
         }
-        var blob = File.ReadAllBytes(Path);
+        byte[] blob;
+        using (var stream = OpenForRead(Path))
+        {
+            blob = new byte[stream.Length];
+            stream.ReadExactly(blob);
+        }
         if (blob.Length < NonceSize + TagSize)
         {
             throw new CryptographicException("The encrypted file is too short.");
@@ -28,6 +33,9 @@ public sealed class EncryptedFileStore(string path, byte[] key)
         aes.Decrypt(nonce, cipher, tag, plain);
         return plain;
     }
+
+    internal static FileStream OpenForRead(string path) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
     public void Write(byte[] data)
     {
@@ -44,8 +52,22 @@ public sealed class EncryptedFileStore(string path, byte[] key)
         {
             Directory.CreateDirectory(directory);
         }
-        var temp = Path + ".tmp";
-        File.WriteAllBytes(temp, blob);
-        File.Move(temp, Path, overwrite: true);
+        var temp = $"{Path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllBytes(temp, blob);
+            if (File.Exists(Path))
+            {
+                File.Replace(temp, Path, null);
+            }
+            else
+            {
+                File.Move(temp, Path);
+            }
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
     }
 }

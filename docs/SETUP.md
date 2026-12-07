@@ -178,7 +178,7 @@ If an answer fails, the service logs a warning and tries that invite again on th
 
 It needs any always-on machine: a home server, a small cloud container or your own PC.
 
-Only one copy runs at a time for each data folder. While `run`, `once` or `dry-run` is running, it holds the lock file `run.lock` in the data folder. A second copy with the same data folder logs that another copy is already running and exits with code 1. To use `dry-run` or `once` while the service is running, stop the service first.
+Only one copy of `run` or `once` runs at a time for each data folder. While one is running, it holds the lock file `run.lock` in the data folder. A second `run` or `once` with the same data folder logs that another copy is already running and exits with code 1. `dry-run` doesn't take the lock, so you can preview while the service is running.
 
 ### Single executable
 
@@ -206,7 +206,7 @@ The `/data` volume holds `settings.yaml` and the encrypted sign-in file. Sign in
 
 On Linux, the data folder you mount must be writable by the container user (`$APP_UID`, usually 1654), for example `chown 1654 /path/to/data`.
 
-Run another command by adding it at the end, for example `docker run --rm -v /path/to/data:/data -e ... after-hours-decline dry-run`. Stop the service container first (`docker stop after-hours-decline`), because only one copy can use the data folder at a time.
+Run another command by adding it at the end, for example `docker run --rm -v /path/to/data:/data -e ... after-hours-decline dry-run`.
 
 ### If it stops
 
@@ -219,7 +219,7 @@ Exit codes:
 | Code | Meaning |
 |---|---|
 | 0 | Success. |
-| 1 | A failure. The run was skipped (a read failed or the response cap was hit), an answer failed, sign-in failed, another copy is already running with the same data folder, a `once` or `dry-run` was stopped, or you typed an unknown command or an extra argument. |
+| 1 | A failure. The run was skipped (a read failed or the response cap was hit), an answer failed, sign-in failed, another copy of `run` or `once` is already running with the same data folder, a `once` or `dry-run` was stopped, or you typed an unknown command or an extra argument. |
 | 2 | A settings problem: a missing or invalid environment variable or an invalid `settings.yaml`. The message says which. |
 
 In `run` mode a failed poll doesn't stop the service. It logs the problem and tries again at the next poll.

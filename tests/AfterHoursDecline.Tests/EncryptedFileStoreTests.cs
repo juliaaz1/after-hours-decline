@@ -56,4 +56,37 @@ public sealed class EncryptedFileStoreTests : IDisposable
     {
         Assert.Null(new EncryptedFileStore(FilePath, NewKey()).Read());
     }
+
+    [Fact]
+    public void Write_WhileAnotherWriterHoldsItsTempFile_ReplacesTheFileWithoutTouchingTheOtherTemp()
+    {
+        var key = NewKey();
+        Directory.CreateDirectory(_dir);
+        var otherTemp = FilePath + ".tmp";
+        using (var other = new FileStream(otherTemp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            other.Write([9, 9, 9]);
+
+            new EncryptedFileStore(FilePath, key).Write([1, 2, 3]);
+        }
+
+        Assert.Equal([1, 2, 3], new EncryptedFileStore(FilePath, key).Read());
+        Assert.Equal([9, 9, 9], File.ReadAllBytes(otherTemp));
+        Assert.Equal([FilePath, otherTemp], Directory.GetFiles(_dir).Order());
+    }
+
+    [Fact]
+    public void Write_WhileAnotherCopyIsReadingTheFile_StillReplacesIt()
+    {
+        var key = NewKey();
+        var store = new EncryptedFileStore(FilePath, key);
+        store.Write([1, 2, 3]);
+
+        using (EncryptedFileStore.OpenForRead(FilePath))
+        {
+            store.Write([4, 5, 6]);
+        }
+
+        Assert.Equal([4, 5, 6], store.Read());
+    }
 }
