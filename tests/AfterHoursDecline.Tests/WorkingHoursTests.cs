@@ -33,7 +33,24 @@ public sealed class WorkingHoursTests
     }
 
     [Theory]
+    [InlineData("pacific standard time")]
+    [InlineData("PACIFIC STANDARD TIME")]
+    public void Resolve_WindowsZoneName_IgnoresCase(string name)
+    {
+        Assert.Equal("America/Los_Angeles", WindowsZoneMapper.Resolve(name).Id);
+    }
+
+    [Theory]
+    [InlineData("tzone://Microsoft/Utc")]
+    [InlineData("tzone://microsoft/utc")]
+    public void Resolve_MicrosoftUtcName_IsUtc(string name)
+    {
+        Assert.Equal(DateTimeZone.Utc, WindowsZoneMapper.Resolve(name));
+    }
+
+    [Theory]
     [InlineData("Not A Real Zone")]
+    [InlineData("tzone://Microsoft/Custom")]
     [InlineData("")]
     [InlineData("   ")]
     public void Resolve_UnknownZone_ThrowsOwnerFacingError(string name)

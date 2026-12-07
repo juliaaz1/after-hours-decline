@@ -8,6 +8,10 @@ public static class WindowsZoneMapper
     public static DateTimeZone Resolve(string outlookZoneName)
     {
         var name = outlookZoneName?.Trim() ?? string.Empty;
+        if (name.Equals(Constants.MicrosoftUtcZone, StringComparison.OrdinalIgnoreCase))
+        {
+            return DateTimeZone.Utc;
+        }
         if (name.Length > 0)
         {
             var zone = DateTimeZoneProviders.Tzdb.GetZoneOrNull(name);
@@ -15,9 +19,11 @@ public static class WindowsZoneMapper
             {
                 return zone;
             }
-            if (TzdbDateTimeZoneSource.Default.WindowsMapping.PrimaryMapping.TryGetValue(name, out var ianaId))
+            var windowsId = TzdbDateTimeZoneSource.Default.WindowsMapping.PrimaryMapping.Keys
+                .FirstOrDefault(key => key.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (windowsId is not null)
             {
-                return DateTimeZoneProviders.Tzdb[ianaId];
+                return DateTimeZoneProviders.Tzdb[TzdbDateTimeZoneSource.Default.WindowsMapping.PrimaryMapping[windowsId]];
             }
         }
         throw new DeclineConfigurationException(

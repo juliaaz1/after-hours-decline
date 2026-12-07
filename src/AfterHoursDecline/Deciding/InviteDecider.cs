@@ -72,7 +72,8 @@ public sealed class InviteDecider(DeclineSettings settings)
     private bool IsAllowed(Invite invite)
     {
         var allow = settings.Allow;
-        var address = invite.OrganizerAddress.Trim();
+        var address = (invite.OrganizerAddress ?? string.Empty).Trim();
+        var subject = invite.Subject ?? string.Empty;
         if (allow.Organizers.Any(o => string.Equals(o, address, StringComparison.OrdinalIgnoreCase)))
         {
             return true;
@@ -86,6 +87,6 @@ public sealed class InviteDecider(DeclineSettings settings)
                 return true;
             }
         }
-        return allow.TitleContains.Any(word => invite.Subject.Contains(word, StringComparison.OrdinalIgnoreCase));
+        return allow.TitleContains.Any(word => subject.Contains(word, StringComparison.OrdinalIgnoreCase));
     }
 }

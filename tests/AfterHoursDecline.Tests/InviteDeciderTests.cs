@@ -23,9 +23,8 @@ public sealed class InviteDeciderTests
     private static DeclineSettings Settings(
         ResponseAction action = ResponseAction.Decline,
         PartlyOutsidePolicy partlyOutside = PartlyOutsidePolicy.Ignore,
-        bool handleExistingInvites = false,
         AllowList? allow = null) =>
-        new(60, 5, action, partlyOutside, null, handleExistingInvites, 20, allow ?? new AllowList([], [], []));
+        new(60, 5, action, partlyOutside, null, false, 20, allow ?? new AllowList([], [], []));
 
     private static Instant At(int year, int month, int day, int hour, int minute = 0) =>
         new LocalDateTime(year, month, day, hour, minute).InZoneStrictly(Pacific).ToInstant();
@@ -109,14 +108,14 @@ public sealed class InviteDeciderTests
     }
 
     [Fact]
-    public void FirstRun_OldPendingInvites_AreNotAnsweredUnlessHandleExistingInvites()
+    public void FirstRun_OldPendingInvites_AreAnsweredOnlyWithMinValueCutoff()
     {
         var oldSaturdayInvite = Timed(At(12, 12, 10), At(12, 12, 11), created: FirstRun - Duration.FromDays(3));
 
         Assert.Equal(Decision.None, new InviteDecider(Settings()).Decide(oldSaturdayInvite, Weekdays8To5, FirstRun));
         Assert.Equal(
             Decision.Decline,
-            new InviteDecider(Settings(handleExistingInvites: true)).Decide(oldSaturdayInvite, Weekdays8To5, Instant.MinValue));
+            new InviteDecider(Settings()).Decide(oldSaturdayInvite, Weekdays8To5, Instant.MinValue));
     }
 
     [Fact]
@@ -253,6 +252,61 @@ public sealed class InviteDeciderTests
         var invite = AllDay(new LocalDate(2026, 12, 12), new LocalDate(2026, 12, 13)) with { AllDayStart = null };
 
         Assert.Equal(Decision.None, Decide(invite));
+    }
+
+    [Theory]
+    [InlineData(PartlyOutsidePolicy.Decline)]
+    [InlineData(PartlyOutsidePolicy.Tentative)]
+    public void FullyInside_IsNotAnsweredUnderAnyPartlyOutsidePolicy(PartlyOutsidePolicy policy)
+    {
+        var settings = Settings(partlyOutside: policy);
+        var everyDay = Weekdays8To5 with
+        {
+            Days = new HashSet<IsoDayOfWeek>(Enum.GetValues<IsoDayOfWeek>().Where(d => d != IsoDayOfWeek.None))
+        };
+
+        Assert.Equal(Decision.None, Decide(Timed(At(12, 8, 10), At(12, 8, 11)), settings));
+        Assert.Equal(Decision.None, Decide(Timed(At(12, 8, 16), At(12, 8, 17)), settings));
+        Assert.Equal(Decision.None, Decide(Timed(At(3, 8, 8), At(3, 8, 9)), settings, everyDay));
+        Assert.Equal(Decision.None, Decide(Timed(At(11, 1, 8), At(11, 1, 9)), settings, everyDay));
+    }
+
+    [Fact]
+    public void OvernightHours_EarlyMorningUsesPreviousDayWindow()
+    {
+        var nights = Weekdays8To5 with { Start = new LocalTime(22, 0), End = new LocalTime(6, 0) };
+
+        Assert.Equal(Decision.None, Decide(Timed(At(12, 8, 5), At(12, 8, 5, 30)), hours: nights));
+        Assert.Equal(Decision.Decline, Decide(Timed(At(12, 7, 5), At(12, 7, 5, 30)), hours: nights));
+    }
+
+    [Fact]
+    public void AllDay_EndEqualToStartOnWorkingDay_IsNotAnswered()
+    {
+        var monday = new LocalDate(2026, 12, 7);
+
+        Assert.Equal(Decision.None, Decide(AllDay(monday, monday)));
+        Assert.Equal(Decision.Decline, Decide(AllDay(new LocalDate(2026, 12, 12), new LocalDate(2026, 12, 12))));
+    }
+
+    [Fact]
+    public void AllowList_TrimsOrganizerAddress()
+    {
+        var settings = Settings(allow: new AllowList(["boss@example.com"], ["example.org"], []));
+        var saturday = Timed(At(12, 12, 10), At(12, 12, 11));
+
+        Assert.Equal(Decision.None, Decide(saturday with { OrganizerAddress = "  boss@example.com " }, settings));
+        Assert.Equal(Decision.None, Decide(saturday with { OrganizerAddress = " someone@example.org  " }, settings));
+    }
+
+    [Fact]
+    public void MissingOrganizerOrSubject_IsTreatedAsEmpty()
+    {
+        var settings = Settings(allow: new AllowList(["boss@example.com"], ["example.com"], ["on-call"]));
+        var saturday = Timed(At(12, 12, 10), At(12, 12, 11));
+
+        Assert.Equal(Decision.Decline, Decide(saturday with { OrganizerAddress = null!, Subject = null! }, settings));
+        Assert.Equal(Decision.Decline, Decide(saturday with { OrganizerAddress = "", Subject = "" }, settings));
     }
 
     [Fact]
