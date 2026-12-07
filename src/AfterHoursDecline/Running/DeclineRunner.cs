@@ -1,0 +1,162 @@
+using AfterHoursDecline.Deciding;
+using AfterHoursDecline.Hours;
+using AfterHoursDecline.Settings;
+using Microsoft.Extensions.Logging;
+using NodaTime;
+using NodaTime.Text;
+
+namespace AfterHoursDecline.Running;
+
+public sealed class DeclineRunner(
+    IMailbox mailbox,
+    InviteDecider decider,
+    DeclineSettings settings,
+    FirstRunMarker marker,
+    IClock clock,
+    TextWriter stdout,
+    ILogger<DeclineRunner> logger) : IRunner
+{
+    private static readonly LocalDateTimePattern DateTimePattern =
+        LocalDateTimePattern.CreateWithInvariantCulture(Constants.DryRunDateTimeFormat);
+    private static readonly LocalDatePattern DatePattern =
+        LocalDatePattern.CreateWithInvariantCulture(Constants.DryRunDateFormat);
+
+    private readonly ILogger<DeclineRunner> _logger = logger;
+
+    internal Func<TimeSpan, CancellationToken, Task> Delay { get; set; } = (delay, ct) => Task.Delay(delay, ct);
+
+    public async Task<RunResult> RunOnceAsync(bool dryRun, CancellationToken ct)
+    {
+        var now = clock.GetCurrentInstant();
+        var handleCreatedAfter = HandleCreatedAfter(dryRun, now);
+
+        WorkingHours hours;
+        try
+        {
+            hours = await mailbox.ReadWorkingHoursAsync(ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogError("Reading working hours failed, so this run answered nothing: {Reason}", ErrorText.Describe(ex));
+            return Skipped();
+        }
+
+        IReadOnlyList<Invite> invites;
+        try
+        {
+            invites = await mailbox.ReadPendingInvitesAsync(now, now + Duration.FromDays(settings.HorizonDays), ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogError("Reading invites failed, so this run answered nothing: {Reason}", ErrorText.Describe(ex));
+            return Skipped();
+        }
+
+        var planned = invites
+            .Select(invite => new PlannedResponse(invite, decider.Decide(invite, hours, handleCreatedAfter)))
+            .Where(p => p.Decision != Decision.None)
+            .OrderBy(p => p.Invite.Start)
+            .ToList();
+
+        if (dryRun)
+        {
+            foreach (var p in planned)
+            {
+                stdout.WriteLine(DescribeForDryRun(p, hours.Zone));
+            }
+        }
+
+        if (planned.Count > settings.MaxResponsesPerRun)
+        {
+            _logger.LogError(
+                "This run would answer {Count} invites, more than " + Constants.MaxResponsesPerRunKey
+                + " ({Max}), so it answered none. Check your Outlook working hours and settings, or raise "
+                + Constants.MaxResponsesPerRunKey + " if that many is expected.",
+                planned.Count,
+                settings.MaxResponsesPerRun);
+            return Skipped();
+        }
+
+        var result = dryRun ? CountPlanned(planned) : await RespondAllAsync(planned, ct);
+        _logger.LogInformation(
+            "Run finished: {Declined} declined, {Tentative} tentative, dry run {DryRun}",
+            result.Declined,
+            result.Tentative,
+            dryRun);
+        return result;
+    }
+
+    public async Task RunAsync(CancellationToken ct)
+    {
+        var interval = TimeSpan.FromMinutes(settings.PollMinutes);
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                await RunOnceAsync(false, ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                _logger.LogError("Run failed: {Reason}", ErrorText.Describe(ex));
+            }
+            await Delay(interval, ct);
+        }
+    }
+
+    private Instant HandleCreatedAfter(bool dryRun, Instant now)
+    {
+        var firstRun = dryRun ? marker.Read() ?? now : marker.GetOrCreate(now);
+        return settings.HandleExistingInvites ? Instant.MinValue : firstRun;
+    }
+
+    private async Task<RunResult> RespondAllAsync(IReadOnlyList<PlannedResponse> planned, CancellationToken ct)
+    {
+        var declined = 0;
+        var tentative = 0;
+        var failed = 0;
+        foreach (var p in planned)
+        {
+            try
+            {
+                await mailbox.RespondAsync(p.Invite.EventId, p.Decision, settings.Message, ct);
+                if (p.Decision == Decision.Decline)
+                {
+                    declined++;
+                }
+                else
+                {
+                    tentative++;
+                }
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                failed++;
+                _logger.LogWarning("Answering an invite failed: {Reason}", ErrorText.Describe(ex));
+            }
+        }
+        return new RunResult(declined, tentative, failed, false);
+    }
+
+    private static RunResult CountPlanned(IReadOnlyList<PlannedResponse> planned) =>
+        new(
+            planned.Count(p => p.Decision == Decision.Decline),
+            planned.Count(p => p.Decision == Decision.Tentative),
+            0,
+            false);
+
+    private static RunResult Skipped() => new(0, 0, 0, true);
+
+    private static string DescribeForDryRun(PlannedResponse p, DateTimeZone zone)
+    {
+        var action = p.Decision == Decision.Decline ? Constants.DryRunDecline : Constants.DryRunTentative;
+        if (p.Invite.IsAllDay)
+        {
+            var day = p.Invite.AllDayStart ?? p.Invite.Start.InUtc().Date;
+            return $"{action} {DatePattern.Format(day)} {Constants.DryRunAllDay}";
+        }
+        return $"{action} {DateTimePattern.Format(p.Invite.Start.InZone(zone).LocalDateTime)}";
+    }
+
+    private sealed record PlannedResponse(Invite Invite, Decision Decision);
+}

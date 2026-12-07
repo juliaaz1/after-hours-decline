@@ -1,0 +1,109 @@
+{
+  "value": [
+    {
+      "id": "timed-1",
+      "subject": "Quarterly budget review",
+      "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "type": "singleInstance",
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "none" },
+      "organizer": { "emailAddress": { "name": "Pat Sample", "address": "pat@example.com" } }
+    },
+    {
+      "id": "allday-sat-to-mon",
+      "subject": "Team offsite",
+      "start": { "dateTime": "2026-12-12T00:00:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-15T00:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": true,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "type": "singleInstance",
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "none" },
+      "organizer": { "emailAddress": { "name": "Pat Sample", "address": "pat@example.com" } }
+    },
+    {
+      "id": "allday-sat-to-sun",
+      "subject": "Weekend retreat",
+      "start": { "dateTime": "2026-12-12T00:00:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-14T00:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": true,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "type": "singleInstance",
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "none" },
+      "organizer": { "emailAddress": { "name": "Pat Sample", "address": "pat@example.com" } }
+    },
+    {
+      "id": "no-subject-no-organizer",
+      "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "type": "singleInstance",
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "none" }
+    },
+    {
+      "id": "organizer-without-address",
+      "subject": null,
+      "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "type": "singleInstance",
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "none" },
+      "organizer": { "emailAddress": { "name": "Pat Sample" } }
+    },
+    {
+      "id": "no-created",
+      "subject": "No created time",
+      "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "responseStatus": { "response": "none" }
+    },
+    {
+      "id": "bad-end",
+      "subject": "Bad end",
+      "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "tomorrow", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "none" }
+    },
+    {
+      "id": "not-utc",
+      "subject": "Not in UTC",
+      "start": { "dateTime": "2026-12-12T07:30:00.0000000", "timeZone": "Pacific Standard Time" },
+      "end": { "dateTime": "2026-12-12T08:00:00.0000000", "timeZone": "Pacific Standard Time" },
+      "isAllDay": false,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "none" }
+    },
+    {
+      "subject": "Missing id",
+      "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "none" }
+    }
+  ]
+}

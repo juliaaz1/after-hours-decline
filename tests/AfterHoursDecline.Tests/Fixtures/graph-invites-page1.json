@@ -1,0 +1,109 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#users('owner')/calendarView(id,subject,start,end,isAllDay,isOrganizer,responseStatus,organizer,isCancelled,createdDateTime,type)",
+  "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/calendarView?startDateTime=2026-12-07T17:00:00&endDateTime=2027-02-05T17:00:00&$skiptoken=page2",
+  "value": [
+    {
+      "id": "inv-pending",
+      "subject": "Quarterly budget review",
+      "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "type": "singleInstance",
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "none", "time": "0001-01-01T00:00:00Z" },
+      "organizer": { "emailAddress": { "name": "Pat Sample", "address": "pat@example.com" } }
+    },
+    {
+      "id": "own-meeting",
+      "subject": "My own meeting",
+      "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isOrganizer": true,
+      "isCancelled": false,
+      "type": "singleInstance",
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "organizer", "time": "0001-01-01T00:00:00Z" },
+      "organizer": { "emailAddress": { "name": "Owner", "address": "owner@example.com" } }
+    },
+    {
+      "id": "accepted-1",
+      "subject": "Accepted meeting",
+      "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "type": "singleInstance",
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "accepted", "time": "2026-12-05T11:00:00Z" },
+      "organizer": { "emailAddress": { "name": "Pat Sample", "address": "pat@example.com" } }
+    },
+    {
+      "id": "tentative-1",
+      "subject": "Tentative meeting",
+      "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "type": "singleInstance",
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "tentativelyAccepted", "time": "2026-12-05T11:00:00Z" },
+      "organizer": { "emailAddress": { "name": "Pat Sample", "address": "pat@example.com" } }
+    },
+    {
+      "id": "declined-1",
+      "subject": "Declined meeting",
+      "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "type": "singleInstance",
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "declined", "time": "2026-12-05T11:00:00Z" },
+      "organizer": { "emailAddress": { "name": "Pat Sample", "address": "pat@example.com" } }
+    },
+    {
+      "id": "cancelled-1",
+      "subject": "Canceled: Old meeting",
+      "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isOrganizer": false,
+      "isCancelled": true,
+      "type": "singleInstance",
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "none", "time": "0001-01-01T00:00:00Z" },
+      "organizer": { "emailAddress": { "name": "Pat Sample", "address": "pat@example.com" } }
+    },
+    {
+      "id": "series-master-1",
+      "subject": "Weekly sync",
+      "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "type": "seriesMaster",
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "none", "time": "0001-01-01T00:00:00Z" },
+      "organizer": { "emailAddress": { "name": "Pat Sample", "address": "pat@example.com" } }
+    },
+    {
+      "id": "unknown-organizer-flag",
+      "subject": "No organizer flag",
+      "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isCancelled": false,
+      "type": "singleInstance",
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "none", "time": "0001-01-01T00:00:00Z" },
+      "organizer": { "emailAddress": { "name": "Pat Sample", "address": "pat@example.com" } }
+    }
+  ]
+}

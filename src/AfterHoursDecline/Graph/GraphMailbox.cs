@@ -1,0 +1,153 @@
+using System.Globalization;
+using AfterHoursDecline.Deciding;
+using AfterHoursDecline.Hours;
+using AfterHoursDecline.Running;
+using Microsoft.Extensions.Logging;
+using Microsoft.Graph;
+using Microsoft.Graph.Me.Events.Item.Decline;
+using Microsoft.Graph.Me.Events.Item.TentativelyAccept;
+using Microsoft.Graph.Models;
+using Microsoft.Graph.Models.ODataErrors;
+using Microsoft.Kiota.Abstractions;
+using Microsoft.Kiota.Abstractions.Serialization;
+using NodaTime;
+using GraphWorkingHours = Microsoft.Graph.Models.WorkingHours;
+using OwnerHours = AfterHoursDecline.Hours.WorkingHours;
+
+namespace AfterHoursDecline.Graph;
+
+public sealed class GraphMailbox : IMailbox
+{
+    private const string SetWorkingHoursMessage =
+        "Your Outlook working hours aren't set. Set your working hours in Outlook (days, start and end time), then run again.";
+
+    private static readonly Dictionary<string, ParsableFactory<IParsable>> ErrorMapping = new()
+    {
+        [Constants.GraphErrorMappingKey] = ODataError.CreateFromDiscriminatorValue
+    };
+
+    private readonly GraphServiceClient _client;
+    private readonly ILogger<GraphMailbox> _logger;
+
+    public GraphMailbox(GraphServiceClient client, ILogger<GraphMailbox> logger)
+    {
+        _client = client;
+        _logger = logger;
+    }
+
+    public async Task<IReadOnlyList<Invite>> ReadPendingInvitesAsync(Instant from, Instant to, CancellationToken ct)
+    {
+        var invites = new List<Invite>();
+        var total = 0;
+        var skipped = 0;
+        var page = await _client.Me.CalendarView.GetAsync(request =>
+        {
+            request.QueryParameters.StartDateTime = FormatUtc(from);
+            request.QueryParameters.EndDateTime = FormatUtc(to);
+            request.QueryParameters.Select = [Constants.GraphInviteSelect];
+            request.QueryParameters.Top = Constants.GraphPageSize;
+            AddReadHeaders(request.Headers);
+        }, ct);
+
+        while (page is not null)
+        {
+            foreach (var e in page.Value ?? [])
+            {
+                total++;
+                var invite = GraphInviteMapper.Map(e);
+                if (invite is null)
+                {
+                    skipped++;
+                }
+                else if (GraphInviteMapper.IsPendingInvite(e))
+                {
+                    invites.Add(invite);
+                }
+            }
+            if (string.IsNullOrEmpty(page.OdataNextLink))
+            {
+                break;
+            }
+            page = await _client.Me.CalendarView.WithUrl(page.OdataNextLink)
+                .GetAsync(request => AddReadHeaders(request.Headers), ct);
+        }
+
+        if (total > 0 && skipped == total)
+        {
+            throw new InvalidDataException($"None of the {total} calendar items could be read.");
+        }
+        _logger.LogInformation("Read {Count} pending invites, skipped {Skipped} unreadable items", invites.Count, skipped);
+        return invites;
+    }
+
+    public async Task<OwnerHours> ReadWorkingHoursAsync(CancellationToken ct)
+    {
+        var request = new RequestInformation
+        {
+            HttpMethod = Method.GET,
+            UrlTemplate = Constants.GraphWorkingHoursUrlTemplate
+        };
+        request.Headers.TryAdd(Constants.GraphAcceptHeader, Constants.GraphJsonContentType);
+        var hours = await _client.RequestAdapter.SendAsync(
+            request, GraphWorkingHours.CreateFromDiscriminatorValue, ErrorMapping, ct);
+
+        var days = (hours?.DaysOfWeek ?? [])
+            .Where(d => d is not null)
+            .Select(d => ToIsoDay(d!.Value))
+            .ToHashSet();
+        if (days.Count == 0 || hours?.StartTime is not { } start || hours.EndTime is not { } end)
+        {
+            throw new DeclineConfigurationException(SetWorkingHoursMessage);
+        }
+        var zone = WindowsZoneMapper.Resolve(hours.TimeZone?.Name ?? string.Empty);
+        return new OwnerHours(
+            days,
+            new LocalTime(start.Hour, start.Minute, start.Second),
+            new LocalTime(end.Hour, end.Minute, end.Second),
+            zone);
+    }
+
+    public async Task RespondAsync(string eventId, Decision decision, string? message, CancellationToken ct)
+    {
+        var comment = string.IsNullOrWhiteSpace(message) ? null : message;
+        switch (decision)
+        {
+            case Decision.Decline:
+                var decline = new DeclinePostRequestBody { SendResponse = true };
+                if (comment is not null)
+                {
+                    decline.Comment = comment;
+                }
+                await _client.Me.Events[eventId].Decline.PostAsync(decline, cancellationToken: ct);
+                break;
+            case Decision.Tentative:
+                var tentative = new TentativelyAcceptPostRequestBody { SendResponse = true };
+                if (comment is not null)
+                {
+                    tentative.Comment = comment;
+                }
+                await _client.Me.Events[eventId].TentativelyAccept.PostAsync(tentative, cancellationToken: ct);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(decision), decision, null);
+        }
+    }
+
+    private static IsoDayOfWeek ToIsoDay(DayOfWeekObject day) => day switch
+    {
+        DayOfWeekObject.Monday => IsoDayOfWeek.Monday,
+        DayOfWeekObject.Tuesday => IsoDayOfWeek.Tuesday,
+        DayOfWeekObject.Wednesday => IsoDayOfWeek.Wednesday,
+        DayOfWeekObject.Thursday => IsoDayOfWeek.Thursday,
+        DayOfWeekObject.Friday => IsoDayOfWeek.Friday,
+        DayOfWeekObject.Saturday => IsoDayOfWeek.Saturday,
+        DayOfWeekObject.Sunday => IsoDayOfWeek.Sunday,
+        _ => throw new ArgumentOutOfRangeException(nameof(day), day, null)
+    };
+
+    private static void AddReadHeaders(RequestHeaders headers) =>
+        headers.Add(Constants.GraphPreferHeader, Constants.GraphPreferUtc);
+
+    private static string FormatUtc(Instant instant) =>
+        instant.ToDateTimeUtc().ToString(Constants.GraphDateTimeFormat, CultureInfo.InvariantCulture);
+}

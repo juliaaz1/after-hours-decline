@@ -1,0 +1,416 @@
+using AfterHoursDecline.Deciding;
+using AfterHoursDecline.Hours;
+using AfterHoursDecline.Running;
+using AfterHoursDecline.Settings;
+using Microsoft.Extensions.Logging;
+using Microsoft.Graph.Models.ODataErrors;
+using NodaTime;
+using NodaTime.Testing;
+
+namespace AfterHoursDecline.Tests;
+
+public sealed class DeclineRunnerTests : IDisposable
+{
+    private const string Message = "Outside my working hours.";
+
+    private static readonly DateTimeZone Pacific = DateTimeZoneProviders.Tzdb["America/Los_Angeles"];
+    private static readonly Instant Now = Local(12, 7, 9, 0);
+    private static readonly Instant MarkerTime = Instant.FromUtc(2026, 12, 1, 0, 0);
+    private static readonly Instant CreatedAfterMarker = Instant.FromUtc(2026, 12, 5, 10, 0);
+    private static readonly Instant CreatedBeforeMarker = Instant.FromUtc(2026, 11, 20, 10, 0);
+
+    private static readonly WorkingHours MondayToFriday = new(
+        new HashSet<IsoDayOfWeek>
+        {
+            IsoDayOfWeek.Monday, IsoDayOfWeek.Tuesday, IsoDayOfWeek.Wednesday, IsoDayOfWeek.Thursday, IsoDayOfWeek.Friday
+        },
+        new LocalTime(8, 0),
+        new LocalTime(17, 0),
+        Pacific);
+
+    private readonly string _dataDir = Path.Combine(Path.GetTempPath(), "ahd-runner-tests", Guid.NewGuid().ToString("N"));
+    private readonly FakeMailbox _mailbox = new(MondayToFriday);
+    private readonly CapturingLogger<DeclineRunner> _logger = new();
+    private readonly StringWriter _stdout = new();
+
+    private string MarkerPath => Path.Combine(_dataDir, "first-run.txt");
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_dataDir))
+        {
+            Directory.Delete(_dataDir, true);
+        }
+    }
+
+    private static Instant Local(int month, int day, int hour, int minute = 0) =>
+        new LocalDateTime(2026, month, day, hour, minute).InZoneStrictly(Pacific).ToInstant();
+
+    private static Invite Timed(
+        string id,
+        Instant start,
+        Instant end,
+        string subject,
+        string organizer,
+        Instant? created = null) =>
+        new(id, start, end, false, null, null, subject, organizer, created ?? CreatedAfterMarker);
+
+    private static Invite Weekend(Instant? created = null) =>
+        Timed("evt-weekend-7f3a", Local(12, 12, 7, 30), Local(12, 12, 8, 0), "Quarterly budget review", "pat@example.com", created);
+
+    private static Invite Evening(Instant? created = null) =>
+        Timed("evt-evening-91bc", Local(12, 9, 18, 0), Local(12, 9, 18, 30), "Late vendor call", "lee@example.com", created);
+
+    private static Invite Inside(string id = "evt-inside-55d0") =>
+        Timed(id, Local(12, 8, 10, 0), Local(12, 8, 10, 30), "Design review", "sam@example.com");
+
+    private static Invite WeekendAllDay() =>
+        new(
+            "evt-allday-c2e8",
+            Instant.FromUtc(2026, 12, 12, 0, 0),
+            Instant.FromUtc(2026, 12, 14, 0, 0),
+            true,
+            new LocalDate(2026, 12, 12),
+            new LocalDate(2026, 12, 14),
+            "Weekend retreat",
+            "kim@example.com",
+            CreatedAfterMarker);
+
+    private static DeclineSettings Settings(
+        ResponseAction action = ResponseAction.Decline,
+        bool handleExistingInvites = false,
+        int maxResponsesPerRun = 20,
+        string? message = Message) =>
+        new(60, 5, action, PartlyOutsidePolicy.Ignore, message, handleExistingInvites, maxResponsesPerRun, new AllowList([], [], []));
+
+    private DeclineRunner Runner(DeclineSettings? settings = null)
+    {
+        var s = settings ?? Settings();
+        return new DeclineRunner(
+            _mailbox, new InviteDecider(s), s, new FirstRunMarker(_dataDir), new FakeClock(Now), _stdout, _logger);
+    }
+
+    private void WriteMarker(Instant at)
+    {
+        Directory.CreateDirectory(_dataDir);
+        File.WriteAllText(MarkerPath, at.ToString());
+    }
+
+    private void AssertNoPrivateText(string text)
+    {
+        foreach (var invite in _mailbox.Invites)
+        {
+            Assert.DoesNotContain(invite.EventId, text);
+            Assert.DoesNotContain(invite.Subject, text);
+            Assert.DoesNotContain(invite.OrganizerAddress, text);
+        }
+        Assert.DoesNotContain("example.com", text);
+        Assert.DoesNotContain("evt-", text);
+    }
+
+    [Fact]
+    public async Task RunOnce_AnswersInvitesOutsideHoursOneByOneWithMessage()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([Weekend(), Inside(), Evening()]);
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(2, 0, 0, false), result);
+        Assert.Equal(
+            [
+                new SentResponse("evt-weekend-7f3a", Decision.Decline, Message),
+                new SentResponse("evt-evening-91bc", Decision.Decline, Message)
+            ],
+            _mailbox.Responses.OrderByDescending(r => r.EventId));
+    }
+
+    [Fact]
+    public async Task RunOnce_TentativeAction_MarksTentative()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([Weekend(), Evening()]);
+
+        var result = await Runner(Settings(ResponseAction.Tentative)).RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(0, 2, 0, false), result);
+        Assert.All(_mailbox.Responses, r => Assert.Equal(Decision.Tentative, r.Decision));
+    }
+
+    [Fact]
+    public async Task RunOnce_ReadsFromNowToHorizon()
+    {
+        WriteMarker(MarkerTime);
+
+        await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new ReadRange(Now, Now + Duration.FromDays(60)), Assert.Single(_mailbox.Reads));
+    }
+
+    [Fact]
+    public async Task RunOnce_WorkingHoursReadFails_SkipsWithNoResponses()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([Weekend(), Evening()]);
+        _mailbox.HoursError = new ODataError
+        {
+            ResponseStatusCode = 503,
+            Error = new MainError { Code = "ServiceUnavailable", Message = "Quarterly budget review pat@example.com" }
+        };
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.True(result.Skipped);
+        Assert.Empty(_mailbox.Responses);
+        Assert.Contains("503", _logger.AllText());
+        AssertNoPrivateText(_logger.AllText());
+    }
+
+    [Fact]
+    public async Task RunOnce_WorkingHoursNotSet_LogsOwnerFacingMessage()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.Add(Weekend());
+        _mailbox.HoursError = new DeclineConfigurationException("Set your working hours in Outlook.");
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.True(result.Skipped);
+        Assert.Empty(_mailbox.Responses);
+        Assert.Contains("Set your working hours in Outlook.", _logger.AllText());
+    }
+
+    [Fact]
+    public async Task RunOnce_InviteReadFails_SkipsWithNoResponses()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.InvitesError = new InvalidDataException("Quarterly budget review");
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(0, 0, 0, true), result);
+        Assert.Empty(_mailbox.Responses);
+        Assert.Contains(nameof(InvalidDataException), _logger.AllText());
+        Assert.DoesNotContain("Quarterly", _logger.AllText());
+    }
+
+    [Fact]
+    public async Task RunOnce_MoreResponsesThanCap_SendsNoneAndLogsOwnerFacingError()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([Weekend(), Evening()]);
+
+        var result = await Runner(Settings(maxResponsesPerRun: 1)).RunOnceAsync(false, CancellationToken.None);
+
+        Assert.True(result.Skipped);
+        Assert.Empty(_mailbox.Responses);
+        var error = Assert.Single(_logger.Entries, e => e.Level == LogLevel.Error);
+        Assert.Contains("maxResponsesPerRun", error.Message);
+        Assert.Contains("2", error.Message);
+    }
+
+    [Fact]
+    public async Task RunOnce_CapCountsOnlyPlannedResponses()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([Weekend(), Evening()]);
+        _mailbox.Invites.AddRange(Enumerable.Range(1, 5).Select(i => Inside($"evt-inside-{i}")));
+
+        var result = await Runner(Settings(maxResponsesPerRun: 2)).RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(2, 0, 0, false), result);
+        Assert.Equal(2, _mailbox.Responses.Count);
+    }
+
+    [Fact]
+    public async Task RunOnce_ResponseFails_LogsStatusAndCodeAndContinues()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([Weekend(), Evening()]);
+        _mailbox.RespondError = id => id == "evt-weekend-7f3a"
+            ? new ODataError
+            {
+                ResponseStatusCode = 404,
+                Error = new MainError { Code = "ErrorItemNotFound", Message = "Quarterly budget review evt-weekend-7f3a" }
+            }
+            : null;
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 0, 1, false), result);
+        Assert.Equal("evt-evening-91bc", Assert.Single(_mailbox.Responses).EventId);
+        var text = _logger.AllText();
+        Assert.Contains("404", text);
+        Assert.Contains("ErrorItemNotFound", text);
+        AssertNoPrivateText(text);
+    }
+
+    [Fact]
+    public async Task DryRun_PrintsLocalTimesAndSendsNothing()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([Weekend(), Inside(), Evening(), WeekendAllDay()]);
+
+        var result = await Runner().RunOnceAsync(true, CancellationToken.None);
+
+        Assert.Empty(_mailbox.Responses);
+        Assert.Equal(new RunResult(3, 0, 0, false), result);
+        Assert.Equal(
+            ["decline 2026-12-09 18:00", "decline 2026-12-12 all day", "decline 2026-12-12 07:30"],
+            _stdout.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+        AssertNoPrivateText(_stdout.ToString());
+        AssertNoPrivateText(_logger.AllText());
+    }
+
+    [Fact]
+    public async Task DryRun_Tentative_PrintsTentative()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.Add(Evening());
+
+        await Runner(Settings(ResponseAction.Tentative)).RunOnceAsync(true, CancellationToken.None);
+
+        Assert.Equal("tentative 2026-12-09 18:00", _stdout.ToString().Trim());
+    }
+
+    [Fact]
+    public async Task DryRun_NoMarker_UsesNowAndCreatesNoMarker()
+    {
+        _mailbox.Invites.AddRange([Weekend(), Evening(Now + Duration.FromMinutes(1))]);
+
+        var result = await Runner().RunOnceAsync(true, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 0, 0, false), result);
+        Assert.Equal("decline 2026-12-09 18:00", _stdout.ToString().Trim());
+        Assert.Empty(_mailbox.Responses);
+        Assert.False(File.Exists(MarkerPath));
+        Assert.False(Directory.Exists(_dataDir));
+    }
+
+    [Fact]
+    public async Task DryRun_OverCap_SendsNothingAndLogsError()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([Weekend(), Evening()]);
+
+        var result = await Runner(Settings(maxResponsesPerRun: 1)).RunOnceAsync(true, CancellationToken.None);
+
+        Assert.True(result.Skipped);
+        Assert.Empty(_mailbox.Responses);
+        Assert.Single(_logger.Entries, e => e.Level == LogLevel.Error);
+        Assert.Equal(
+            ["decline 2026-12-09 18:00", "decline 2026-12-12 07:30"],
+            _stdout.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    [Fact]
+    public async Task FirstRealRun_CreatesMarkerAtNowAndLeavesOlderInvites()
+    {
+        _mailbox.Invites.AddRange([Weekend(), Evening()]);
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(0, 0, 0, false), result);
+        Assert.Empty(_mailbox.Responses);
+        Assert.Equal(Now, new FirstRunMarker(_dataDir).Read());
+    }
+
+    [Fact]
+    public async Task RunOnce_CutoffComesFromMarker()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([Weekend(CreatedBeforeMarker), Evening(CreatedAfterMarker)]);
+
+        await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal("evt-evening-91bc", Assert.Single(_mailbox.Responses).EventId);
+        Assert.Equal(MarkerTime, new FirstRunMarker(_dataDir).Read());
+    }
+
+    [Fact]
+    public async Task RunOnce_HandleExistingInvites_UsesNoCutoff()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([Weekend(CreatedBeforeMarker), Evening(Instant.FromUtc(2020, 1, 1, 0, 0))]);
+
+        var result = await Runner(Settings(handleExistingInvites: true)).RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(2, 0, 0, false), result);
+    }
+
+    [Fact]
+    public async Task FirstRealRun_HandleExistingInvites_AnswersOlderInvitesAndStillCreatesMarker()
+    {
+        _mailbox.Invites.AddRange([Weekend(), Evening()]);
+
+        var result = await Runner(Settings(handleExistingInvites: true)).RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(2, 0, 0, false), result);
+        Assert.Equal(Now, new FirstRunMarker(_dataDir).Read());
+    }
+
+    [Fact]
+    public async Task RunOnce_LogsRunFinishedWithCountsOnly()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([Weekend(), Inside(), Evening(), WeekendAllDay()]);
+
+        await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Contains(_logger.Entries, e => e.Message == "Run finished: 3 declined, 0 tentative, dry run False");
+        AssertNoPrivateText(_logger.AllText());
+        Assert.Empty(_stdout.ToString());
+    }
+
+    [Fact]
+    public async Task RunAsync_FailedPoll_LogsAndWaitsForTheNext()
+    {
+        Directory.CreateDirectory(_dataDir);
+        File.WriteAllText(MarkerPath, "not a time");
+        using var cts = new CancellationTokenSource();
+        var delays = new List<TimeSpan>();
+        var runner = Runner();
+        runner.Delay = (delay, ct) =>
+        {
+            delays.Add(delay);
+            if (delays.Count == 2)
+            {
+                cts.Cancel();
+            }
+            ct.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.RunAsync(cts.Token));
+
+        Assert.Equal([TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5)], delays);
+        Assert.Equal(2, _logger.Entries.Count(e => e.Level == LogLevel.Error && e.Message.Contains("first-run.txt")));
+    }
+
+    [Fact]
+    public async Task RunAsync_ReadFailure_KeepsPolling()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.Add(Weekend());
+        _mailbox.InvitesError = new HttpRequestException("network");
+        using var cts = new CancellationTokenSource();
+        var polls = 0;
+        var runner = Runner();
+        runner.Delay = (_, ct) =>
+        {
+            polls++;
+            _mailbox.InvitesError = null;
+            if (polls == 2)
+            {
+                cts.Cancel();
+            }
+            ct.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.RunAsync(cts.Token));
+
+        Assert.Equal(2, _mailbox.Reads.Count);
+        Assert.Equal("evt-weekend-7f3a", Assert.Single(_mailbox.Responses).EventId);
+    }
+}

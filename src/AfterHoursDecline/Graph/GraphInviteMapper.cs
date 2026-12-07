@@ -1,0 +1,73 @@
+using AfterHoursDecline.Deciding;
+using Microsoft.Graph.Models;
+using NodaTime;
+using NodaTime.Text;
+
+namespace AfterHoursDecline.Graph;
+
+public static class GraphInviteMapper
+{
+    public static bool IsPendingInvite(Event e) =>
+        e.IsOrganizer == false
+        && e.IsCancelled != true
+        && e.Type != EventType.SeriesMaster
+        && e.ResponseStatus?.Response is ResponseType.None or ResponseType.NotResponded;
+
+    public static Invite? Map(Event e)
+    {
+        if (string.IsNullOrEmpty(e.Id) || e.CreatedDateTime is not { } created)
+        {
+            return null;
+        }
+        var subject = e.Subject ?? string.Empty;
+        var organizer = e.Organizer?.EmailAddress?.Address ?? string.Empty;
+        var createdInstant = Instant.FromDateTimeOffset(created);
+
+        if (e.IsAllDay == true)
+        {
+            var firstDay = ParseLocal(e.Start)?.Date;
+            var endDay = ParseLocal(e.End)?.Date;
+            if (firstDay is null || endDay is null)
+            {
+                return null;
+            }
+            return new Invite(
+                e.Id,
+                firstDay.Value.AtStartOfDayInZone(DateTimeZone.Utc).ToInstant(),
+                endDay.Value.AtStartOfDayInZone(DateTimeZone.Utc).ToInstant(),
+                true,
+                firstDay,
+                endDay,
+                subject,
+                organizer,
+                createdInstant);
+        }
+
+        var start = ParseUtc(e.Start);
+        var end = ParseUtc(e.End);
+        if (start is null || end is null)
+        {
+            return null;
+        }
+        return new Invite(e.Id, start.Value, end.Value, false, null, null, subject, organizer, createdInstant);
+    }
+
+    private static LocalDateTime? ParseLocal(DateTimeTimeZone? value)
+    {
+        if (value?.DateTime is null)
+        {
+            return null;
+        }
+        var result = LocalDateTimePattern.ExtendedIso.Parse(value.DateTime);
+        return result.Success ? result.Value : null;
+    }
+
+    private static Instant? ParseUtc(DateTimeTimeZone? value)
+    {
+        if (!string.Equals(value?.TimeZone, Constants.GraphUtcTimeZone, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        return ParseLocal(value)?.InUtc().ToInstant();
+    }
+}

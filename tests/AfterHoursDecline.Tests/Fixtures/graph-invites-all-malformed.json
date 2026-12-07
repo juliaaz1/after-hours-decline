@@ -1,0 +1,24 @@
+{
+  "value": [
+    {
+      "subject": "No id",
+      "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "none" }
+    },
+    {
+      "id": "no-end",
+      "subject": "No end",
+      "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "none" }
+    }
+  ]
+}

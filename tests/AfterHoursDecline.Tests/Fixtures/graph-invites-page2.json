@@ -1,0 +1,31 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#users('owner')/calendarView(id,subject,start,end,isAllDay,isOrganizer,responseStatus,organizer,isCancelled,createdDateTime,type)",
+  "value": [
+    {
+      "id": "occurrence-notresponded",
+      "subject": "Weekend offsite",
+      "start": { "dateTime": "2026-12-12T00:00:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-15T00:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": true,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "type": "occurrence",
+      "createdDateTime": "2026-12-06T09:00:00Z",
+      "responseStatus": { "response": "notResponded", "time": "0001-01-01T00:00:00Z" },
+      "organizer": { "emailAddress": { "name": "Lee Sample", "address": "lee@example.com" } }
+    },
+    {
+      "id": "malformed-start",
+      "subject": "Broken start",
+      "start": { "dateTime": "not a date", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isOrganizer": false,
+      "isCancelled": false,
+      "type": "singleInstance",
+      "createdDateTime": "2026-12-05T10:00:00Z",
+      "responseStatus": { "response": "none", "time": "0001-01-01T00:00:00Z" },
+      "organizer": { "emailAddress": { "name": "Pat Sample", "address": "pat@example.com" } }
+    }
+  ]
+}

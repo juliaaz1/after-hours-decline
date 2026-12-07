@@ -34,6 +34,26 @@ public static class Constants
     public const string CalendarsScope = "Calendars.ReadWrite";
     public const string MailboxSettingsScope = "MailboxSettings.Read";
 
+    public const string GraphInviteSelect =
+        "id,subject,start,end,isAllDay,isOrganizer,responseStatus,organizer,isCancelled,createdDateTime,type";
+    public const string GraphPreferHeader = "Prefer";
+    public const string GraphPreferUtc = "outlook.timezone=\"UTC\"";
+    public const string GraphUtcTimeZone = "UTC";
+    public const int GraphPageSize = 200;
+    public const string GraphDateTimeFormat = "yyyy-MM-dd'T'HH:mm:ss";
+    public const string GraphWorkingHoursUrlTemplate = "{+baseurl}/me/mailboxSettings/workingHours";
+    public const string GraphAcceptHeader = "Accept";
+    public const string GraphJsonContentType = "application/json";
+    public const string GraphErrorMappingKey = "XXX";
+
+    public const string FirstRunFileName = "first-run.txt";
+    public const string MaxResponsesPerRunKey = "maxResponsesPerRun";
+    public const string DryRunDateTimeFormat = "uuuu-MM-dd HH:mm";
+    public const string DryRunDateFormat = "uuuu-MM-dd";
+    public const string DryRunAllDay = "all day";
+    public const string DryRunDecline = "decline";
+    public const string DryRunTentative = "tentative";
+
     public const string CommandRun = "run";
     public const string CommandOnce = "once";
     public const string CommandDryRun = "dry-run";

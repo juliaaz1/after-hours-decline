@@ -1,9 +1,13 @@
 using System.Runtime.InteropServices;
 using AfterHoursDecline;
 using AfterHoursDecline.Auth;
+using AfterHoursDecline.Deciding;
+using AfterHoursDecline.Graph;
 using AfterHoursDecline.Running;
 using AfterHoursDecline.Settings;
 using Microsoft.Extensions.Logging;
+using Microsoft.Graph;
+using NodaTime;
 using Constants = AfterHoursDecline.Constants;
 
 const string Help = """
@@ -70,17 +74,14 @@ try
     }
 
     var runner = CreateRunner(settings, microsoft);
-    if (runner is null)
-    {
-        return Constants.ExitFailed;
-    }
 
     if (command == Constants.CommandRun)
     {
         await runner.RunAsync(cts.Token);
         return Constants.ExitOk;
     }
-    return await runner.RunOnceAsync(command == Constants.CommandDryRun, cts.Token);
+    var result = await runner.RunOnceAsync(command == Constants.CommandDryRun, cts.Token);
+    return result.Skipped || result.Failed > 0 ? Constants.ExitFailed : Constants.ExitOk;
 }
 catch (OperationCanceledException) when (cts.IsCancellationRequested)
 {
@@ -92,10 +93,19 @@ catch (Exception ex)
     return Constants.ExitFailed;
 }
 
-IRunner? CreateRunner(DeclineSettings settings, MicrosoftSignIn signIn)
+IRunner CreateRunner(DeclineSettings settings, MicrosoftSignIn signIn)
 {
-    Console.Error.WriteLine("Not built yet");
-    return null;
+    var dataDir = Environment.GetEnvironmentVariable(Constants.DataDirEnv) ?? Constants.DefaultDataDir;
+    var client = new GraphServiceClient(signIn.CreateAuthProvider());
+    var mailbox = new GraphMailbox(client, loggerFactory.CreateLogger<GraphMailbox>());
+    return new DeclineRunner(
+        mailbox,
+        new InviteDecider(settings),
+        settings,
+        new FirstRunMarker(dataDir),
+        SystemClock.Instance,
+        Console.Out,
+        loggerFactory.CreateLogger<DeclineRunner>());
 }
 
 DeclineSettings? LoadSettings()

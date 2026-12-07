@@ -1,0 +1,266 @@
+using System.Net;
+using System.Text.Json;
+using AfterHoursDecline.Deciding;
+using AfterHoursDecline.Graph;
+using Microsoft.Graph;
+using Microsoft.Graph.Models.ODataErrors;
+using Microsoft.Kiota.Abstractions.Authentication;
+using NodaTime;
+
+namespace AfterHoursDecline.Tests;
+
+public sealed class GraphMailboxTests
+{
+    private static readonly Instant From = Instant.FromUtc(2026, 12, 7, 17, 0);
+    private static readonly Instant To = Instant.FromUtc(2027, 2, 5, 17, 0);
+
+    private static string Fixture(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", name));
+
+    private sealed record MailboxUnderTest(GraphMailbox Mailbox, FakeHttpHandler Handler, CapturingLogger<GraphMailbox> Logger);
+
+    private static MailboxUnderTest Create(Func<HttpRequestMessage, string?, FakeResponse>? respond = null)
+    {
+        var handler = new FakeHttpHandler(respond ?? ((request, _) =>
+            request.Method == HttpMethod.Get
+                ? FakeResponse.Ok(request.RequestUri!.Query.Contains("skiptoken")
+                    ? Fixture("graph-invites-page2.json")
+                    : Fixture("graph-invites-page1.json"))
+                : FakeResponse.Accepted()));
+        var client = new GraphServiceClient(new HttpClient(handler), new AnonymousAuthenticationProvider());
+        var logger = new CapturingLogger<GraphMailbox>();
+        return new MailboxUnderTest(new GraphMailbox(client, logger), handler, logger);
+    }
+
+    private static Dictionary<string, JsonElement> BodyProperties(JsonDocument json) =>
+        json.RootElement.EnumerateObject().ToDictionary(p => p.Name.ToLowerInvariant(), p => p.Value.Clone());
+
+    private static FakeResponse WorkingHoursJson(string json) => FakeResponse.Ok(json);
+
+    [Fact]
+    public async Task ReadPendingInvites_KeepsOnlyUnansweredInvitesFromOthers()
+    {
+        var (mailbox, _, _) = Create();
+
+        var invites = await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None);
+
+        Assert.Equal(["inv-pending", "occurrence-notresponded"], invites.Select(i => i.EventId));
+    }
+
+    [Fact]
+    public async Task ReadPendingInvites_FollowsNextLinkWithUtcPreferOnEveryPage()
+    {
+        var (mailbox, handler, _) = Create();
+
+        await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None);
+
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Contains("skiptoken=page2", handler.Requests[1].Url.Query);
+        foreach (var request in handler.Requests)
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Contains("outlook.timezone=\"UTC\"", string.Join(",", request.Headers["Prefer"]));
+        }
+    }
+
+    [Fact]
+    public async Task ReadPendingInvites_SendsWindowAndSelect()
+    {
+        var (mailbox, handler, _) = Create();
+
+        await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None);
+
+        var first = handler.Requests[0];
+        Assert.Equal("/v1.0/me/calendarView", first.Url.AbsolutePath);
+        var query = Uri.UnescapeDataString(first.Url.Query);
+        Assert.Contains("startDateTime=2026-12-07T17:00:00", query);
+        Assert.Contains("endDateTime=2027-02-05T17:00:00", query);
+        Assert.Contains(
+            "$select=id,subject,start,end,isAllDay,isOrganizer,responseStatus,organizer,isCancelled,createdDateTime,type",
+            query);
+    }
+
+    [Fact]
+    public async Task ReadPendingInvites_MalformedItem_IsSkippedAndCounted()
+    {
+        var (mailbox, _, logger) = Create();
+
+        var invites = await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None);
+
+        Assert.DoesNotContain(invites, i => i.EventId == "malformed-start");
+        var entry = Assert.Single(logger.Entries);
+        Assert.Contains(entry.Values, v => v.Key == "Skipped" && Equals(v.Value, 1));
+        Assert.Contains(entry.Values, v => v.Key == "Count" && Equals(v.Value, 2));
+    }
+
+    [Fact]
+    public async Task ReadPendingInvites_EveryItemMalformed_Throws()
+    {
+        var (mailbox, _, _) = Create((_, _) => FakeResponse.Ok(Fixture("graph-invites-all-malformed.json")));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ReadPendingInvites_EmptyCalendar_ReturnsNothing()
+    {
+        var (mailbox, _, _) = Create((_, _) => FakeResponse.Ok("""{ "value": [] }"""));
+
+        var invites = await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None);
+
+        Assert.Empty(invites);
+    }
+
+    [Fact]
+    public async Task ReadPendingInvites_GraphError_Throws()
+    {
+        var (mailbox, _, _) = Create((_, _) => new FakeResponse(
+            HttpStatusCode.Forbidden,
+            """{ "error": { "code": "ErrorAccessDenied", "message": "Access is denied." } }"""));
+
+        var ex = await Assert.ThrowsAsync<ODataError>(() =>
+            mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None));
+        Assert.Equal(403, ex.ResponseStatusCode);
+    }
+
+    [Fact]
+    public async Task ReadPendingInvites_LogsCarryNoSubjectsOrganizersOrIds()
+    {
+        var (mailbox, _, logger) = Create();
+
+        await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None);
+
+        var text = logger.AllText();
+        Assert.DoesNotContain("Quarterly", text);
+        Assert.DoesNotContain("Weekend offsite", text);
+        Assert.DoesNotContain("example.com", text);
+        Assert.DoesNotContain("inv-pending", text);
+        Assert.DoesNotContain("occurrence-notresponded", text);
+        Assert.DoesNotContain("malformed-start", text);
+    }
+
+    [Fact]
+    public async Task ReadWorkingHours_WindowsZone_MapsDaysTimesAndZone()
+    {
+        var (mailbox, handler, _) = Create((_, _) => WorkingHoursJson(Fixture("graph-working-hours.json")));
+
+        var hours = await mailbox.ReadWorkingHoursAsync(CancellationToken.None);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal("/v1.0/me/mailboxSettings/workingHours", request.Url.AbsolutePath);
+        Assert.Equal(
+            [IsoDayOfWeek.Monday, IsoDayOfWeek.Tuesday, IsoDayOfWeek.Wednesday, IsoDayOfWeek.Thursday, IsoDayOfWeek.Friday],
+            hours.Days.Order());
+        Assert.Equal(new LocalTime(8, 0), hours.Start);
+        Assert.Equal(new LocalTime(17, 0), hours.End);
+        Assert.Equal("America/Los_Angeles", hours.Zone.Id);
+    }
+
+    [Theory]
+    [InlineData("""{ "daysOfWeek": [], "startTime": "08:00:00.0000000", "endTime": "17:00:00.0000000", "timeZone": { "name": "UTC" } }""")]
+    [InlineData("""{ "startTime": "08:00:00.0000000", "endTime": "17:00:00.0000000", "timeZone": { "name": "UTC" } }""")]
+    public async Task ReadWorkingHours_NoDays_TellsOwnerToSetWorkingHoursInOutlook(string json)
+    {
+        var (mailbox, _, _) = Create((_, _) => WorkingHoursJson(json));
+
+        var ex = await Assert.ThrowsAsync<DeclineConfigurationException>(() =>
+            mailbox.ReadWorkingHoursAsync(CancellationToken.None));
+        Assert.Contains("working hours in Outlook", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("""{ "daysOfWeek": ["monday"], "endTime": "17:00:00.0000000", "timeZone": { "name": "UTC" } }""")]
+    [InlineData("""{ "daysOfWeek": ["monday"], "startTime": "08:00:00.0000000", "timeZone": { "name": "UTC" } }""")]
+    public async Task ReadWorkingHours_NoStartOrEnd_TellsOwnerToSetWorkingHoursInOutlook(string json)
+    {
+        var (mailbox, _, _) = Create((_, _) => WorkingHoursJson(json));
+
+        var ex = await Assert.ThrowsAsync<DeclineConfigurationException>(() =>
+            mailbox.ReadWorkingHoursAsync(CancellationToken.None));
+        Assert.Contains("working hours in Outlook", ex.Message);
+    }
+
+    [Fact]
+    public async Task ReadWorkingHours_GraphError_ThrowsODataError()
+    {
+        var (mailbox, _, _) = Create((_, _) => new FakeResponse(
+            HttpStatusCode.Forbidden,
+            """{ "error": { "code": "ErrorAccessDenied", "message": "Access is denied." } }"""));
+
+        var ex = await Assert.ThrowsAsync<ODataError>(() => mailbox.ReadWorkingHoursAsync(CancellationToken.None));
+        Assert.Equal(403, ex.ResponseStatusCode);
+    }
+
+    [Fact]
+    public async Task Respond_DeclineWithMessage_PostsCommentAndSendResponse()
+    {
+        var (mailbox, handler, _) = Create();
+
+        await mailbox.RespondAsync("evt-1", Decision.Decline, "Outside my hours.", CancellationToken.None);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal("/v1.0/me/events/evt-1/decline", request.Url.AbsolutePath);
+        using var json = JsonDocument.Parse(request.Body!);
+        var body = BodyProperties(json);
+        Assert.Equal(["comment", "sendresponse"], body.Keys.Order());
+        Assert.Equal("Outside my hours.", body["comment"].GetString());
+        Assert.True(body["sendresponse"].GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Respond_TentativeWithoutMessage_OmitsComment(string? message)
+    {
+        var (mailbox, handler, _) = Create();
+
+        await mailbox.RespondAsync("evt-1", Decision.Tentative, message, CancellationToken.None);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal("/v1.0/me/events/evt-1/tentativelyAccept", request.Url.AbsolutePath);
+        using var json = JsonDocument.Parse(request.Body!);
+        var body = BodyProperties(json);
+        Assert.Equal(["sendresponse"], body.Keys);
+        Assert.True(body["sendresponse"].GetBoolean());
+    }
+
+    [Fact]
+    public async Task Respond_OccurrenceId_PostsToThatOccurrence()
+    {
+        var (mailbox, handler, _) = Create();
+        const string occurrenceId = "AAMkAGI2THVSAAA=_occurrence_20261212";
+
+        await mailbox.RespondAsync(occurrenceId, Decision.Decline, null, CancellationToken.None);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(
+            $"/v1.0/me/events/{occurrenceId}/decline",
+            Uri.UnescapeDataString(request.Url.AbsolutePath));
+    }
+
+    [Fact]
+    public async Task Respond_DecisionNone_SendsNothing()
+    {
+        var (mailbox, handler, _) = Create();
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            mailbox.RespondAsync("evt-1", Decision.None, null, CancellationToken.None));
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task Respond_GraphError_Throws()
+    {
+        var (mailbox, _, _) = Create((_, _) => new FakeResponse(
+            HttpStatusCode.NotFound,
+            """{ "error": { "code": "ErrorItemNotFound", "message": "Not found." } }"""));
+
+        var ex = await Assert.ThrowsAsync<ODataError>(() =>
+            mailbox.RespondAsync("evt-1", Decision.Decline, null, CancellationToken.None));
+        Assert.Equal(404, ex.ResponseStatusCode);
+    }
+}
