@@ -302,7 +302,7 @@ On macOS and Linux, the service creates the data folder with mode 0700 and the f
 
 The encryption protects copies of the data folder, such as a backup. It doesn't protect the sign-in from other programs that run as the same user, because they can read `AHD_ENCRYPTION_KEY` and the data folder too.
 
-What it sends: for each invite to answer, one decline or tentative answer with the `message` you set, and `SendResponse` set to true, so the organizer gets the answer. For a series that gets one answer, the answer goes to the series. No other request from the service changes your mailbox.
+What it sends: for each invite to answer, one decline or tentative answer with the `message` you set, if any, and `SendResponse` set to true, so the organizer gets the answer. For a series that gets one answer, the answer goes to the series. No other request from the service changes your mailbox.
 
 Logs: the service writes its log to standard error. The log holds counts, the working hours line, times, the minutes of a clock difference, and error types and codes, such as a Graph status code or an MSAL error code with its AADSTS number. It never includes meeting titles, organizer names or addresses, or tokens. `dry-run` prints the working hours line and one line per answer, with the action and the time, to standard output. `sign-in` prints the account it signed in with.
 
