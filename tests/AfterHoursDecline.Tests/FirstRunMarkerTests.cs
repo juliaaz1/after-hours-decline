@@ -114,4 +114,21 @@ public sealed class FirstRunMarkerTests : IDisposable
         Assert.Contains("first-run.txt", ex.Message);
         Assert.Equal("yesterday", File.ReadAllText(MarkerPath));
     }
+
+    [Fact]
+    public void Delete_FileExists_DeletesItAndReturnsTrue()
+    {
+        Directory.CreateDirectory(_dataDir);
+        File.WriteAllText(MarkerPath, "2026-11-01T08:00:00Z");
+
+        Assert.True(new FirstRunMarker(_dataDir).Delete());
+        Assert.False(File.Exists(MarkerPath));
+    }
+
+    [Fact]
+    public void Delete_NoFile_ReturnsFalse()
+    {
+        Assert.False(new FirstRunMarker(_dataDir).Delete());
+        Assert.False(Directory.Exists(_dataDir));
+    }
 }

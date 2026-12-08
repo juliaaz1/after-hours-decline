@@ -36,4 +36,14 @@ public sealed class FirstRunMarker(string dataDir)
         PrivateFiles.WriteThenMove(_path, text, temp => File.Move(temp, _path, overwrite: false));
         return now;
     }
+
+    public bool Delete()
+    {
+        if (!File.Exists(_path))
+        {
+            return false;
+        }
+        File.Delete(_path);
+        return true;
+    }
 }

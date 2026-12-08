@@ -1,3 +1,4 @@
+using AfterHoursDecline.Running;
 using AfterHoursDecline.Security;
 using Microsoft.Extensions.Logging;
 using Microsoft.Identity.Client;
@@ -8,6 +9,10 @@ namespace AfterHoursDecline.Auth;
 public sealed class MicrosoftSignIn
 {
     internal static readonly string[] Scopes = [Constants.CalendarsScope, Constants.MailboxSettingsScope];
+
+    private const string FirstRunResetMessage =
+        "The first-run time was reset because the account changed or there was no saved sign-in. "
+        + "The next real run records a new one.";
 
     private readonly ILogger<MicrosoftSignIn> _logger;
     private readonly Func<string, string?> _getEnv;
@@ -39,6 +44,7 @@ public sealed class MicrosoftSignIn
     public async Task SignInAsync(bool deviceCode, CancellationToken ct)
     {
         var app = BuildApp(_getEnv, _logger);
+        var cachedBefore = (await app.GetAccountsAsync()).ToList();
         AuthenticationResult result;
         if (deviceCode)
         {
@@ -53,8 +59,24 @@ public sealed class MicrosoftSignIn
             result = await app.AcquireTokenInteractive(Scopes).ExecuteAsync(ct);
         }
         await RemoveOtherAccountsAsync(app, result.Account);
+        var marker = new FirstRunMarker(EnvironmentPaths.DataDir(_getEnv));
+        if (ResetFirstRunIfAccountChanged(cachedBefore, result.Account, marker))
+        {
+            _logger.LogInformation(FirstRunResetMessage);
+            Console.WriteLine(FirstRunResetMessage);
+        }
         _logger.LogInformation("Signed in");
         Console.WriteLine($"Signed in as {result.Account.Username}.");
+    }
+
+    public static bool ResetFirstRunIfAccountChanged(
+        IEnumerable<IAccount> cachedBefore, IAccount signedIn, FirstRunMarker marker)
+    {
+        var before = cachedBefore.ToList();
+        var sameAccount = signedIn.HomeAccountId?.Identifier is { } id
+            && before.Count > 0
+            && before.All(a => a.HomeAccountId?.Identifier == id);
+        return !sameAccount && marker.Delete();
     }
 
     public static async Task RemoveOtherAccountsAsync(IClientApplicationBase app, IAccount kept)

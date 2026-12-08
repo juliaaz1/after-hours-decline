@@ -166,7 +166,7 @@ If sign-in fails, the log line `Command failed:` names the error. For a Microsof
 
 If the sign-in expires, the service logs `The sign-in has expired. Run: sign-in`. Without a saved sign-in, it logs `No cached sign-in. Run: sign-in`. If `tokens-owner.bin` can't be decrypted with `AHD_ENCRYPTION_KEY`, for example after the key changed, the service logs a warning and treats the sign-in as missing. Run `sign-in` again in each case.
 
-To switch to a different account, run `sign-in` again and sign in with the other account. The new account replaces the old one in `tokens-owner.bin`. Answers already sent from the old account stay.
+To switch to a different account, run `sign-in` again and sign in with the other account. The new account replaces the old one in `tokens-owner.bin`. Answers already sent from the old account stay. `sign-in` also deletes `first-run.txt` when the account changed or there was no saved sign-in, so the new account starts like a first run and invites it already has are left alone. It then prints `The first-run time was reset because the account changed or there was no saved sign-in.` If you copy a `tokens-owner.bin` for a different account into the data folder instead, delete `first-run.txt` yourself.
 
 ## How it behaves
 
@@ -178,7 +178,7 @@ By default only invites created after the first real run are handled. The first 
 
 Set `handleExistingInvites: true` to handle older invites too. In that mode the service doesn't write the marker.
 
-If `first-run.txt` can't be read, delete it. The next real run records a new time.
+If `first-run.txt` can't be read, delete it. The next real run records a new time. Signing in with a different account also resets it. See [Where to sign in](#where-to-sign-in).
 
 ### The response cap
 

@@ -1,12 +1,13 @@
 using System.Text;
 using AfterHoursDecline.Auth;
+using AfterHoursDecline.Running;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Identity.Client;
 using Microsoft.Kiota.Abstractions.Authentication;
 
 namespace AfterHoursDecline.Tests;
 
-public sealed class MicrosoftSignInTests
+public sealed class MicrosoftSignInTests : IDisposable
 {
     private const string ClientId = "00000000-0000-0000-0000-000000000001";
 
@@ -31,6 +32,57 @@ public sealed class MicrosoftSignInTests
 
         var left = Assert.Single(await app.GetAccountsAsync());
         Assert.Equal(kept.HomeAccountId.Identifier, left.HomeAccountId.Identifier);
+    }
+
+    private sealed record TestAccount(string Username, string Environment, AccountId HomeAccountId) : IAccount;
+
+    private static IAccount Account(string uid) =>
+        new TestAccount($"{uid}@example.com", "login.microsoftonline.com", new AccountId($"{uid}.utid", uid, "utid"));
+
+    private readonly string _dataDir = Path.Combine(Path.GetTempPath(), "ahd-signin-tests", Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_dataDir))
+        {
+            Directory.Delete(_dataDir, true);
+        }
+    }
+
+    private FirstRunMarker MarkerWithFile()
+    {
+        Directory.CreateDirectory(_dataDir);
+        File.WriteAllText(Path.Combine(_dataDir, "first-run.txt"), "2026-11-01T08:00:00Z");
+        return new FirstRunMarker(_dataDir);
+    }
+
+    public static TheoryData<string[], bool> CachedBefore => new()
+    {
+        { ["uid1"], true },
+        { ["uid2", "uid1"], true },
+        { [], true },
+        { ["uid2"], false },
+        { ["uid2", "uid2"], false }
+    };
+
+    [Theory]
+    [MemberData(nameof(CachedBefore))]
+    public void ResetFirstRunIfAccountChanged_DeletesTheMarkerUnlessOnlyTheSameAccountWasCached(string[] cached, bool reset)
+    {
+        var marker = MarkerWithFile();
+
+        var result = MicrosoftSignIn.ResetFirstRunIfAccountChanged(cached.Select(Account), Account("uid2"), marker);
+
+        Assert.Equal(reset, result);
+        Assert.Equal(reset, marker.Read() is null);
+    }
+
+    [Fact]
+    public void ResetFirstRunIfAccountChanged_NoMarker_ReturnsFalse()
+    {
+        var marker = new FirstRunMarker(_dataDir);
+
+        Assert.False(MicrosoftSignIn.ResetFirstRunIfAccountChanged([Account("uid1")], Account("uid2"), marker));
     }
 
     private static string TwoAccountCache() => $$"""
