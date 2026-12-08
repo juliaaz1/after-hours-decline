@@ -96,15 +96,13 @@ public sealed class GraphMailbox : IMailbox
             request.QueryParameters.Select = Constants.GraphSeriesMasterFields;
             AddReadHeaders(request.Headers);
         }, ct) ?? throw new InvalidDataException("The recurring series could not be read.");
-        var seriesEnd = SeriesEnd(master.Recurrence?.Range);
-        var readTo = seriesEnd is { } end && end < to ? end : to;
 
         var instances = new List<Invite>();
         var allPending = true;
         var page = await _client.Me.Events[seriesMasterId].Instances.GetAsync(request =>
         {
             request.QueryParameters.StartDateTime = FormatUtc(from);
-            request.QueryParameters.EndDateTime = FormatUtc(readTo);
+            request.QueryParameters.EndDateTime = FormatUtc(to);
             request.QueryParameters.Top = Constants.GraphPageSize;
             request.QueryParameters.Select = Constants.GraphSeriesInstanceFields;
             AddReadHeaders(request.Headers);
@@ -125,20 +123,7 @@ public sealed class GraphMailbox : IMailbox
                     instances.Add(instance);
                 }
             });
-        return new SeriesRead(
-            master.ChangeKey, GraphInviteMapper.IsStillUnanswered(master), seriesEnd, readTo, instances, allPending);
-    }
-
-    private static Instant? SeriesEnd(RecurrenceRange? range)
-    {
-        if (range?.Type != RecurrenceRangeType.EndDate || range.EndDate is not { } end)
-        {
-            return null;
-        }
-        return new LocalDate(end.Year, end.Month, end.Day)
-            .PlusDays(Constants.SeriesEndPaddingDays)
-            .AtStartOfDayInZone(DateTimeZone.Utc)
-            .ToInstant();
+        return new SeriesRead(master.ChangeKey, GraphInviteMapper.IsStillUnanswered(master), instances, allPending);
     }
 
     private static async Task ForEachEventAsync(

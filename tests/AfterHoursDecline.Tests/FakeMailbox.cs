@@ -83,9 +83,8 @@ public sealed class FakeMailbox(WorkingHours hours) : IMailbox
             return Task.FromResult(read(from, to));
         }
         var instances = Invites.Where(i => i.SeriesMasterId == seriesMasterId).ToList();
-        var end = instances.Max(i => i.End);
         return Task.FromResult(
-            new SeriesRead(ChangeKey, true, end, end < to ? end : to, instances, !SeriesNotAllPending.Contains(seriesMasterId)));
+            new SeriesRead(ChangeKey, true, instances, !SeriesNotAllPending.Contains(seriesMasterId)));
     }
 
     public Task<ResponseOutcome> RespondAsync(Invite invite, Decision decision, string? message, CancellationToken ct) =>

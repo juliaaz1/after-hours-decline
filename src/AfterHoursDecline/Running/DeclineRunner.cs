@@ -383,9 +383,7 @@ public sealed class DeclineRunner(
                 "Reading a recurring series failed, so its meetings are answered one by one: {Reason}", ErrorText.Describe(ex));
             return null;
         }
-        var readToTheEnd = series.ReadTo >= to || (series.SeriesEnd is { } end && series.ReadTo >= end);
-        var whole = readToTheEnd
-            && !string.IsNullOrEmpty(series.ChangeKey)
+        var whole = !string.IsNullOrEmpty(series.ChangeKey)
             && series.MasterPending
             && series.AllInstancesPending
             && series.Instances.Count > 0
