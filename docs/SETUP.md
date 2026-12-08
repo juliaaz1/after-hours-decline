@@ -10,18 +10,24 @@ Example: your hours end at 17:00 and an invite runs from 16:30 to 17:30. By defa
 
 ## Setup
 
-1. Get the program. Download the file for your system from the [Releases page](https://github.com/juliaaz1/after-hours-decline/releases) and unpack it: `win-x64` for Windows, `osx-arm64` for a Mac with Apple silicon, `linux-x64` for Linux. You get a folder with one program, `after-hours-decline` (`after-hours-decline.exe` on Windows), `settings.example.yaml` and the licence. Nothing else needs to be installed.
+1. Get the program. Download the file for your system from the [Releases page](https://github.com/juliaaz1/after-hours-decline/releases) and unpack it: `win-x64` for Windows, `osx-arm64` for a Mac with Apple silicon, `linux-x64` for Linux. You get a folder named `after-hours-decline` with the program (`after-hours-decline.exe` on Windows, `after-hours-decline` on macOS and Linux), `settings.example.yaml` and the licence. Nothing else needs to be installed. There is no download for a Mac with an Intel processor. Build the program from source for it with `-r osx-x64`.
 
    - Windows: before you unzip it, right-click the zip, choose Properties and tick Unblock.
    - macOS: if macOS says it can't verify the developer, run `xattr -d com.apple.quarantine after-hours-decline` in that folder. The program isn't signed by Apple.
 
-   To build it from source instead, use the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0):
+   To check that a download is the one GitHub built, see [Checking a download](#checking-a-download).
+
+   To build it from source instead, install git and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). Then get the code and build the program:
 
    ```
-   dotnet publish src/AfterHoursDecline -c Release -r win-x64 --self-contained -p:PublishSingleFile=true
+   git clone https://github.com/juliaaz1/after-hours-decline
+   cd after-hours-decline
+   dotnet publish src/AfterHoursDecline -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:DebugType=none -o out/after-hours-decline
    ```
 
-   Use `-r linux-x64` for Linux or `-r osx-arm64` for a Mac. The result is one executable named `after-hours-decline` in `src/AfterHoursDecline/bin/Release/net10.0/<rid>/publish/`.
+   Use `-r osx-arm64` for a Mac with Apple silicon, `-r osx-x64` for a Mac with an Intel processor or `-r linux-x64` for Linux. The program is written to `out/after-hours-decline`: `after-hours-decline.exe` on Windows, `after-hours-decline` on macOS and Linux. Copy `settings.example.yaml` into that folder.
+
+   Open a terminal in the program's folder and run every command in this guide from there. The program looks for `./settings.yaml` and keeps its files in `./data`, and both paths start from the folder you run it in. PowerShell, macOS and Linux don't run a program from the current folder by its name alone. Type `.\after-hours-decline` in PowerShell and `./after-hours-decline` on macOS and Linux.
 
 2. Set environment variables.
 
@@ -29,25 +35,37 @@ Example: your hours end at 17:00 and an invite runs from 16:30 to 17:30. By defa
    |---|---|
    | `AHD_ENCRYPTION_KEY` | Required. Base64 text for 32 bytes. Encrypts the saved sign-in. |
    | `AHD_MS_CLIENT_ID` | Required. The application (client) ID of your Entra app. |
-   | `AHD_MS_TENANT` | Optional. Your work tenant ID or domain. Default `organizations` (any work or school account). Use `consumers` for an Outlook.com account. A blank value counts as unset. |
+   | `AHD_MS_TENANT` | Optional. Your work tenant ID or domain. Default `organizations` (any work or school account). Use `consumers` for an Outlook.com account. An app that accepts accounts from one tenant only needs the tenant ID or domain here. |
    | `AHD_SETTINGS` | Optional. Path to the settings file. Default `./settings.yaml`. |
-   | `AHD_DATA_DIR` | Optional. Folder for the encrypted sign-in file, the first-run date and the lock file. Default `./data`. |
+   | `AHD_DATA_DIR` | Optional. Folder for the encrypted sign-in file, the first-run time and the lock file. Default `./data`. |
 
-   Create the encryption key once and keep it. In PowerShell:
+   A blank `AHD_MS_TENANT`, `AHD_SETTINGS` or `AHD_DATA_DIR` counts as unset.
+
+   To set a variable for the current terminal:
+
+   - PowerShell: `$env:AHD_MS_CLIENT_ID = "<id>"`
+   - macOS and Linux: `export AHD_MS_CLIENT_ID=<id>`
+
+   To keep a variable for new terminals on Windows, run `[Environment]::SetEnvironmentVariable('AHD_MS_CLIENT_ID', '<id>', 'User')` and open a new terminal. On macOS and Linux, add the `export` lines to your shell profile (`~/.zshrc` on macOS, `~/.bashrc` on most Linux systems). For a service, set the variables in the service definition. See [Running it](#running-it).
+
+   Create the encryption key once. In PowerShell, these lines create the key, save it as a user environment variable, set it for the current terminal and print it. They work in Windows PowerShell 5.1 and in PowerShell 7:
 
    ```
-   [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+   $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); $key = [Convert]::ToBase64String($b)
+   [Environment]::SetEnvironmentVariable('AHD_ENCRYPTION_KEY', $key, 'User')
+   $env:AHD_ENCRYPTION_KEY = $key
+   $key
    ```
 
-   With openssl:
+   On macOS and Linux, create the key with openssl, then set the printed key with `export AHD_ENCRYPTION_KEY=<key>`:
 
    ```
    openssl rand -base64 32
    ```
 
-   If you change the key, the saved sign-in can't be read and you have to sign in again.
+   Keep a copy of the key in a safe place, such as a password manager. The key is a secret: anyone who has it and a copy of the data folder can use your saved sign-in. If you change the key, the saved sign-in can't be read and you have to sign in again.
 
-3. Register your own app in Microsoft Entra. See [Connecting Outlook](#connecting-outlook-and-microsoft-365).
+3. Register your own app in Microsoft Entra, or get the client ID of an app your IT team registered. See [Connecting Outlook](#connecting-outlook-and-microsoft-365).
 
 4. Set your working hours in classic Outlook for Windows (File > Options > Calendar > Work time): the days, the start and end times and the time zone. The service reads them from there.
 
@@ -57,47 +75,44 @@ Example: your hours end at 17:00 and an invite runs from 16:30 to 17:30. By defa
 
    If Outlook has a custom time zone for your working hours, the service logs a message that the zone isn't recognised and answers nothing. Pick a standard time zone in your Outlook working hours. The same happens if no working days are set: the message asks you to set your working hours in Outlook. With `run`, the service keeps running, logs the message and tries again at each poll. With `once` or `dry-run`, it exits with code 1.
 
-5. Copy `settings.example.yaml` to `settings.yaml` and edit it.
-
-   | Setting | Meaning |
-   |---|---|
-   | `horizonDays` | How many days ahead to look. 1 to 365, default 60. |
-   | `pollMinutes` | Minutes between checks in `run`. 1 to 60, default 5. |
-   | `action` | `decline` (default) or `tentative`. Used for an invite entirely outside your hours. |
-   | `partlyOutside` | `ignore` (default), `tentative` or `decline`. Used for an invite only partly outside your hours. |
-   | `message` | Sent to the organizer with the answer. Up to 1000 characters. Leave it out to send no message. |
-   | `handleExistingInvites` | `false` (default) or `true`. See [First run](#first-run). |
-   | `maxResponsesPerRun` | 1 to 500, default 20. See [The response cap](#the-response-cap). |
-   | `allow` | Invites from these `organizers` (email addresses), from these `domains` (for example `example.com`) or with a subject that contains one of the `titleContains` words are never answered. Matching ignores case. |
+5. Copy `settings.example.yaml` to `settings.yaml` (`Copy-Item settings.example.yaml settings.yaml` in PowerShell, `cp settings.example.yaml settings.yaml` on macOS and Linux) and edit it. The main choices are `action` (decline or tentative), `partlyOutside` (what to do with a meeting that is partly outside your hours) and `message`. Every setting is listed in the [Settings reference](#settings-reference).
 
    The settings are read when the program starts. After you change `settings.yaml`, restart `run`.
+
+   If the settings file has a problem, the program prints each problem and exits with code 2. A YAML error names the line and column. So does a key the program doesn't know, which is reported as `Unknown setting '<key>'`, and a key listed twice in the same section. A key with no value, such as `message:` with nothing after it, is an error too. To use the default, leave the key out.
 
 6. Sign in:
 
    ```
-   after-hours-decline sign-in
+   .\after-hours-decline sign-in     # PowerShell
+   ./after-hours-decline sign-in     # macOS and Linux
    ```
 
-   Run it in a normal terminal window so the browser can open. The sign-in is saved, encrypted, in the data folder.
+   Run it in a normal terminal window so the browser can open and you can see the progress. When it finishes, it prints `Signed in as <account>.` The sign-in is saved, encrypted, in the data folder. See [Where to sign in](#where-to-sign-in).
 
 7. Preview what it would answer. Nothing is sent:
 
    ```
-   after-hours-decline dry-run
+   .\after-hours-decline dry-run     # PowerShell
+   ./after-hours-decline dry-run     # macOS and Linux
    ```
 
-   The first line shows the working hours the service read (see step 4). Each line after it shows the action and the start time in your Outlook working-hours time zone, such as `decline 2026-03-14 10:00`. An all-day invite shows its first day, such as `decline 2026-03-14 all day`. It never prints the title of a meeting.
+   The first line shows the working hours the service read (see step 4). Each line after it shows the action and the start time in your Outlook working-hours time zone, such as `decline 2026-03-14 10:00`. An all-day invite shows its first day, such as `decline 2026-03-14 all day`. A recurring series that gets one answer for the whole series shows as one line with the time of its next meeting, such as `decline series 2026-03-16 07:00`. See [Recurring series](#recurring-series). It never prints the title of a meeting.
 
-   Before the first real run, the invites you already have are held back by the first run (see [First run](#first-run)). `dry-run` still lists the ones it would answer, as `held` lines such as `held decline 2026-03-14 10:00`, so you can check them against your working hours. A real run leaves them alone.
+   Before the first real run, the invites you already have are held back by the first run (see [First run](#first-run)). `dry-run` still lists the ones it would answer, as `held` lines such as `held decline 2026-03-14 10:00` or `held decline series 2026-03-16 07:00`, so you can check them against your working hours. A real run leaves them alone.
 
 8. Answer once, or keep running:
 
    ```
-   after-hours-decline once
-   after-hours-decline run
+   .\after-hours-decline once     # PowerShell
+   .\after-hours-decline run      # PowerShell
+   ./after-hours-decline once     # macOS and Linux
+   ./after-hours-decline run      # macOS and Linux
    ```
 
-Commands:
+   `run` keeps running until you press Ctrl+C. To start it at boot, see [Running it](#running-it).
+
+Commands (type each one after the program name, for example `./after-hours-decline once`):
 
 | Command | What it does |
 |---|---|
@@ -105,10 +120,21 @@ Commands:
 | `once` | Checks one time and answers. |
 | `dry-run` | Prints the answers a run would send and sends nothing. |
 | `sign-in [--device-code]` | Signs in and saves the token. |
+| `--help` | Prints the usage. Running the program with no command does the same. |
 
-Ctrl+C and SIGTERM stop the program. If that happens while it is answering, it logs how many invites it answered before it stopped. A stopped `once` or `dry-run` exits with code 1.
+Each command takes no other arguments. The only exception is `--device-code` after `sign-in`. An unknown command or any other argument prints the usage and exits with code 1.
 
-Each command takes no other arguments. The only exception is `--device-code` after `sign-in`. Anything else prints the usage and exits with code 1.
+Ctrl+C and SIGTERM stop the program. If that happens while it is answering, it logs how many invites it answered before it stopped.
+
+Exit codes:
+
+| Code | When |
+|---|---|
+| 0 | The command finished. `run` and `sign-in` also return 0 when stopped with Ctrl+C or SIGTERM. No command or `--help` prints the usage and returns 0. |
+| 1 | The command failed: an unknown command or an extra argument, a `once` or `dry-run` run that answered nothing because of a problem (see [If it stops](#if-it-stops)), an answer that failed during `once`, a failed sign-in, another copy of `run` or `once` already running with the same data folder, a `first-run.txt` that can't be read, or any other error. `once` and `dry-run` also return 1 when stopped with Ctrl+C or SIGTERM. |
+| 2 | A settings problem found before the command starts: `AHD_MS_CLIENT_ID` or `AHD_ENCRYPTION_KEY` is missing or invalid, for every command including `sign-in`. For `run`, `once` and `dry-run`, also a settings file that can't be read or has an error. The message says which. |
+
+`sign-in` doesn't read the settings file. While `run` is running, a failed or skipped run doesn't end the program. It logs the problem and tries again at the next poll.
 
 ## Connecting Outlook and Microsoft 365
 
@@ -213,13 +239,3 @@ Run another command by adding it at the end, for example `docker run --rm -v /pa
 Nothing breaks. Answers already sent stay, and invites that arrived meanwhile are handled the next time it runs.
 
 If it can't read your working hours or your calendar, it answers nothing for that run and logs why. Logs go to stderr and hold counts, dates and your working hours only, never meeting titles, names or addresses.
-
-Exit codes:
-
-| Code | Meaning |
-|---|---|
-| 0 | Success. |
-| 1 | A failure. The run was skipped (a read failed or the response cap was hit), an answer failed, sign-in failed, another copy of `run` or `once` is already running with the same data folder, a `once` or `dry-run` was stopped, or you typed an unknown command or an extra argument. |
-| 2 | A settings problem: a missing or invalid environment variable or an invalid `settings.yaml`. The message says which. |
-
-In `run` mode a failed poll doesn't stop the service. It logs the problem and tries again at the next poll.
