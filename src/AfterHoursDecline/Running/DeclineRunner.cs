@@ -71,9 +71,13 @@ public sealed class DeclineRunner(
                 return Skipped();
             }
         }
+        else
+        {
+            _logger.LogInformation("Microsoft's reply had no Date header, so the clock check was skipped");
+        }
 
         var hours = mailboxHours.Hours;
-        var handleCreatedAfter = HandleCreatedAfter(dryRun, now);
+        var handleCreatedAfter = HandleCreatedAfter(dryRun, mailboxHours.ServerTime ?? now);
 
         var hoursText = DescribeHours(hours);
         _logger.LogInformation(Constants.WorkingHoursPrefix + "{WorkingHours}", hoursText);
@@ -173,13 +177,13 @@ public sealed class DeclineRunner(
         }
     }
 
-    private Instant HandleCreatedAfter(bool dryRun, Instant now)
+    private Instant HandleCreatedAfter(bool dryRun, Instant firstRunTime)
     {
         if (settings.HandleExistingInvites)
         {
             return Instant.MinValue;
         }
-        return dryRun ? marker.Read() ?? now : marker.GetOrCreate(now);
+        return dryRun ? marker.Read() ?? firstRunTime : marker.GetOrCreate(firstRunTime);
     }
 
     private async Task<RunResult> RespondAllAsync(

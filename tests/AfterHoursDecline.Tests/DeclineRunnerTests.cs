@@ -499,6 +499,53 @@ public sealed class DeclineRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task FirstRealRun_WithServerTime_CreatesMarkerAtServerTime()
+    {
+        _mailbox.ServerTime = Now + Duration.FromMinutes(3);
+
+        await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(Now + Duration.FromMinutes(3), new FirstRunMarker(_dataDir).Read());
+    }
+
+    [Fact]
+    public async Task DryRun_NoMarker_WithServerTime_HoldsInvitesCreatedBeforeServerTime()
+    {
+        _mailbox.ServerTime = Now + Duration.FromMinutes(2);
+        _mailbox.Invites.AddRange([Weekend(Now + Duration.FromMinutes(1)), Evening(Now + Duration.FromMinutes(3))]);
+
+        var result = await Runner().RunOnceAsync(true, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 0, 0, false), result);
+        Assert.Equal(["decline 2026-12-09 18:00", "held decline 2026-12-12 07:30"], AnswerLines());
+    }
+
+    [Fact]
+    public async Task RunOnce_NoServerTime_LogsOnceThatTheClockCheckWasSkipped()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.Add(Weekend());
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 0, 0, false), result);
+        var skipped = Assert.Single(_logger.Entries, e => e.Message.Contains("clock check"));
+        Assert.Equal(LogLevel.Information, skipped.Level);
+        Assert.Equal("Microsoft's reply had no Date header, so the clock check was skipped", skipped.Message);
+    }
+
+    [Fact]
+    public async Task RunOnce_ServerTime_DoesNotLogThatTheClockCheckWasSkipped()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.ServerTime = Now;
+
+        await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.DoesNotContain(_logger.Entries, e => e.Message.Contains("clock check"));
+    }
+
+    [Fact]
     public async Task RunOnce_CutoffComesFromMarker()
     {
         WriteMarker(MarkerTime);

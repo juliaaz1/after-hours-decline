@@ -172,7 +172,7 @@ To switch to a different account, run `sign-in` again and sign in with the other
 
 ### First run
 
-By default only invites created after the first real run are handled. The first `once` or `run` saves the time, in UTC, in `first-run.txt` in the data folder, and older invites are left alone. A first real run that can't read your working hours, or finds the computer clock off (see [Clock check](#clock-check)), doesn't save the time. The next run tries again.
+By default only invites created after the first real run are handled. The first `once` or `run` saves the time, in UTC, in `first-run.txt` in the data folder, and older invites are left alone. It saves the time from Microsoft's reply when it reads your working hours, or the computer clock when the reply has no time. A first real run that can't read your working hours, or finds the computer clock off (see [Clock check](#clock-check)), doesn't save the time. The next run tries again.
 
 `dry-run` doesn't start that clock. Before the first real run, it lists the invites you already have that would be answered if they were handled, marked `held`, such as `held decline 2026-03-14 10:00`, `held decline 2026-03-14 all day` or `held decline series 2026-03-16 07:00`. Times are in your Outlook working-hours time zone. Check them against your working hours. A real run never answers held invites, and they don't count toward the response cap. After the first real run, `held` lines show invites created before it.
 
@@ -224,7 +224,7 @@ If an answer fails, the service logs a warning and tries that invite again on th
 
 ### Clock check
 
-Each run compares the computer clock with the time in Microsoft's reply when it reads your working hours. When they differ by more than 5 minutes, the run answers nothing and logs `The computer clock is off by <N> minutes from Microsoft's clock, so this run answered nothing.` `once` and `dry-run` exit with code 1. On a first real run, `first-run.txt` isn't created then. Set the computer clock right and run again.
+Each run compares the computer clock with the time in Microsoft's reply when it reads your working hours. When they differ by more than 5 minutes, the run answers nothing and logs `The computer clock is off by <N> minutes from Microsoft's clock, so this run answered nothing.` `once` and `dry-run` exit with code 1. On a first real run, `first-run.txt` isn't created then. Set the computer clock right and run again. When Microsoft's reply has no `Date` header, the run skips the clock check and logs `Microsoft's reply had no Date header, so the clock check was skipped`.
 
 ### The message
 
