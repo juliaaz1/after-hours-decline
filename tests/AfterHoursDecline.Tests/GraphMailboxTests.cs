@@ -174,6 +174,34 @@ public sealed class GraphMailboxTests
         Assert.Equal(2, handler.Requests.Count);
     }
 
+    [Theory]
+    [InlineData("https://example.com/v1.0/me/calendarView?$skiptoken=p2")]
+    [InlineData("http://graph.microsoft.com/v1.0/me/calendarView?$skiptoken=p2")]
+    [InlineData("https://graph.microsoft.com.example.com/v1.0/me/calendarView?$skiptoken=p2")]
+    [InlineData("/v1.0/me/calendarView?$skiptoken=p2")]
+    [InlineData("me/calendarView?$skiptoken=p2")]
+    public async Task ReadPendingInvites_NextLinkOutsideGraph_ThrowsWithoutFollowingIt(string nextLink)
+    {
+        var (mailbox, handler, _) = Create((_, _) => FakeResponse.Ok(OneInvitePage(nextLink)));
+
+        var invalid = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None));
+        AssertNoInviteData(ErrorText.Describe(invalid));
+        Assert.DoesNotContain("example.com", invalid.Message);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task ReadPendingInvites_NextLinkWithUpperCaseGraphHost_IsFollowed()
+    {
+        var (mailbox, handler, _) = Create((request, _) => FakeResponse.Ok(OneInvitePage(
+            request.RequestUri!.Query.Contains("skiptoken") ? null : "https://GRAPH.microsoft.com/v1.0/me/calendarView?$skiptoken=p2")));
+
+        await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None);
+
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
     [Fact]
     public async Task ReadPendingInvites_MoreThanMaxPages_Throws()
     {
@@ -734,6 +762,20 @@ public sealed class GraphMailboxTests
 
         await Assert.ThrowsAsync<InvalidDataException>(() =>
             mailbox.ReadSeriesAsync("master-1", From, YearAhead, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ReadSeries_NextLinkOutsideGraph_ThrowsWithoutFollowingIt()
+    {
+        var (mailbox, handler, _) = CreateForSeries(
+            SeriesMaster(EndDateRange),
+            _ => InstancesPage(
+                "https://example.com/v1.0/me/events/master-1/instances?$skiptoken=p2",
+                SeriesOccurrence("a-1", "master-1", "notResponded")));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            mailbox.ReadSeriesAsync("master-1", From, YearAhead, CancellationToken.None));
+        Assert.Equal(2, handler.Requests.Count);
     }
 
     [Theory]

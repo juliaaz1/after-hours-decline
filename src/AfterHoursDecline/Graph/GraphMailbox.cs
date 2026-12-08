@@ -114,6 +114,10 @@ public sealed class GraphMailbox : IMailbox
             {
                 break;
             }
+            if (!IsGraphLink(nextLink))
+            {
+                throw new InvalidDataException("The calendar returned a next page link outside Microsoft Graph.");
+            }
             if (!seenLinks.Add(nextLink))
             {
                 throw new InvalidDataException("The calendar returned the same next page link twice.");
@@ -126,6 +130,11 @@ public sealed class GraphMailbox : IMailbox
             page = await ReadPageAsync(nextLink, ct);
         }
     }
+
+    private static bool IsGraphLink(string link) =>
+        Uri.TryCreate(link, UriKind.Absolute, out var uri)
+        && uri.Scheme == Uri.UriSchemeHttps
+        && string.Equals(uri.Host, Constants.GraphHost, StringComparison.OrdinalIgnoreCase);
 
     private async Task<EventCollectionResponse?> ReadPageAsync(string url, CancellationToken ct) =>
         (await _client.GetInUtcAsync(url, GraphJsonContext.Default.EventCollectionResponse, ct)).Value;
