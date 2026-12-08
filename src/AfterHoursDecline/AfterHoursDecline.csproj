@@ -9,9 +9,16 @@
     <RootNamespace>AfterHoursDecline</RootNamespace>
     <AssemblyName>after-hours-decline</AssemblyName>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <PublishTrimmed>false</PublishTrimmed>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+
+  <!-- A publish with a runtime identifier gives one trimmed, self-contained file. The Docker image publishes without one and stays framework-dependent. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
   </PropertyGroup>
 
   <ItemGroup>
