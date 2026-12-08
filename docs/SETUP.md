@@ -220,7 +220,7 @@ If one meeting of a series in the next `horizonDays` is in progress, the series 
 
 Before it answers an invite, the service reads it again. If the invite was answered, moved, cancelled or changed to or from all-day since the run read it, the service leaves it alone and logs `An invite changed since it was read (answered, moved or cancelled), so it was left alone`. For a series, it reads the series again and leaves it alone if it was answered, cancelled or changed in any way, such as moved, since the run read it. It compares the series' `changeKey`, which Microsoft updates whenever the series changes.
 
-An invite that no longer exists when the service answers it is left alone too, and the log says it was gone. It doesn't count as a failure. The service treats an invite as gone only when Microsoft answers with the error code `ErrorItemNotFound`. Any other error, including another not-found error, counts as a failed answer.
+An invite that no longer exists when the service answers it is left alone too, and the log says it was gone. It doesn't count as a failure. The service treats an invite as gone only when Microsoft answers with status 404 and the error code `ErrorItemNotFound`. Any other error counts as a failed answer. That includes another not-found error, and `ErrorItemNotFound` with a status other than 404.
 
 Each run ends with a log line such as `Run finished: 3 declined, 0 tentative, 1 left alone, dry run False`. A series that gets one answer counts once.
 

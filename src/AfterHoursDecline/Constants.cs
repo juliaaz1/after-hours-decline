@@ -51,6 +51,7 @@ public static class Constants
     public const string GraphErrorMappingKey = "XXX";
     public const string GraphDateHeader = "Date";
     public const string GraphItemNotFoundCode = "ErrorItemNotFound";
+    public const int GraphNotFoundStatus = 404;
     public const int MaxClockSkewMinutes = 5;
     public static readonly string[] GraphInviteCheckFields = ["responseStatus", "start", "end", "isCancelled", "isAllDay"];
     public static readonly string[] GraphSeriesCheckFields = ["responseStatus", "isCancelled", "changeKey"];

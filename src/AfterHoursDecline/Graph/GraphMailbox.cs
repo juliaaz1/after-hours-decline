@@ -247,7 +247,8 @@ public sealed class GraphMailbox : IMailbox
             return ResponseOutcome.Sent;
         }
         catch (ODataError ex)
-            when (string.Equals(ex.Error?.Code, Constants.GraphItemNotFoundCode, StringComparison.OrdinalIgnoreCase))
+            when (ex.ResponseStatusCode == Constants.GraphNotFoundStatus
+                && string.Equals(ex.Error?.Code, Constants.GraphItemNotFoundCode, StringComparison.OrdinalIgnoreCase))
         {
             return ResponseOutcome.Gone;
         }

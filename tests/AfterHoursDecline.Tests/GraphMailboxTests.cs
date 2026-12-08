@@ -812,6 +812,38 @@ public sealed class GraphMailboxTests
         Assert.DoesNotContain(handler.Requests, r => r.Method == HttpMethod.Post);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.Gone)]
+    public async Task Respond_ItemNotFoundCodeWithAnotherStatusWhenChecked_Throws(HttpStatusCode status)
+    {
+        var (mailbox, handler, _) = Create((_, _) => new FakeResponse(
+            status,
+            """{ "error": { "code": "ErrorItemNotFound", "message": "Not found." } }"""));
+
+        var single = await Assert.ThrowsAsync<ODataError>(() =>
+            mailbox.RespondAsync(EventOne, Decision.Decline, null, CancellationToken.None));
+        var series = await Assert.ThrowsAsync<ODataError>(() =>
+            mailbox.RespondToSeriesAsync("master-1", "ck-1", Decision.Decline, null, CancellationToken.None));
+
+        Assert.Equal((int)status, single.ResponseStatusCode);
+        Assert.Equal((int)status, series.ResponseStatusCode);
+        Assert.DoesNotContain(handler.Requests, r => r.Method == HttpMethod.Post);
+    }
+
+    [Fact]
+    public async Task Respond_AnswerItemNotFoundCodeWithAnotherStatus_Throws()
+    {
+        var (mailbox, _, _) = Create((request, _) => request.Method == HttpMethod.Get
+            ? FakeResponse.Ok(EventCheck())
+            : new FakeResponse(HttpStatusCode.BadRequest, """{ "error": { "code": "ErrorItemNotFound", "message": "Not found." } }"""));
+
+        var ex = await Assert.ThrowsAsync<ODataError>(() =>
+            mailbox.RespondAsync(EventOne, Decision.Decline, null, CancellationToken.None));
+        Assert.Equal(400, ex.ResponseStatusCode);
+    }
+
     [Fact]
     public async Task Respond_AnswerOtherNotFound_Throws()
     {
