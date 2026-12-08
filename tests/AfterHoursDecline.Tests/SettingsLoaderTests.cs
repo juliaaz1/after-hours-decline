@@ -139,4 +139,78 @@ public sealed class SettingsLoaderTests
     {
         Assert.Throws<SettingsException>(() => LoadText("horizonDays: [1, 2"));
     }
+
+    [Theory]
+    [InlineData("horizonDays: abc", "line 1, column 14")]
+    [InlineData("horizonDays: 99999999999", "line 1, column 14")]
+    [InlineData("pollMinutes: 5\nhorizonDays: [5]", "line 2, column 14")]
+    [InlineData("allow:\n  domains: example.com", "line 2, column 12")]
+    [InlineData("- horizonDays: 5", "line 1, column 1")]
+    [InlineData("horizonDays: a: b", "line 1, column 15")]
+    public void Load_ParseError_GivesLocationAndReason(string yaml, string location)
+    {
+        var ex = Assert.Throws<SettingsException>(() => LoadText(yaml));
+
+        var error = Assert.Single(ex.Errors);
+        Assert.StartsWith("Cannot parse ", error);
+        Assert.Contains($" at {location}: ", error);
+        Assert.DoesNotContain("Exception during deserialization", error);
+        Assert.DoesNotContain("SettingsDto", error);
+        Assert.DoesNotContain("AllowDto", error);
+        Assert.DoesNotContain("(Line:", error);
+    }
+
+    [Theory]
+    [InlineData("allow:\n  domains: example.com", "Expected a list, but found a single value.")]
+    [InlineData("horizonDays: [5]", "Expected a single value, but found a list.")]
+    [InlineData("- horizonDays: 5", "Expected key: value settings, but found a list.")]
+    public void Load_WrongShape_SaysWhatWasExpected(string yaml, string expected)
+    {
+        var ex = Assert.Throws<SettingsException>(() => LoadText(yaml));
+
+        Assert.EndsWith($": {expected}", Assert.Single(ex.Errors));
+    }
+
+    [Theory]
+    [InlineData("horizonDay: 5", "line 1, column 1: Unknown setting 'horizonDay'.")]
+    [InlineData("allow:\n  domain: [example.com]", "line 2, column 3: Unknown setting 'domain'.")]
+    public void Load_UnknownKey_NamesTheKey(string yaml, string expected)
+    {
+        var ex = Assert.Throws<SettingsException>(() => LoadText(yaml));
+
+        Assert.EndsWith($" at {expected}", Assert.Single(ex.Errors));
+    }
+
+    [Theory]
+    [InlineData("horizonDays: 5\nhorizonDays: 6", "line 2, column 1", "horizonDays")]
+    [InlineData("allow:\n  domains: [a.com]\n  domains: [b.com]", "line 3, column 3", "domains")]
+    public void Load_DuplicateKey_Fails(string yaml, string location, string key)
+    {
+        var ex = Assert.Throws<SettingsException>(() => LoadText(yaml));
+
+        var error = Assert.Single(ex.Errors);
+        Assert.Contains($" at {location}: ", error);
+        Assert.Contains(key, error);
+    }
+
+    [Theory]
+    [InlineData("horizonDays:", "horizonDays has no value.")]
+    [InlineData("pollMinutes: ~", "pollMinutes has no value.")]
+    [InlineData("action: null", "action has no value.")]
+    [InlineData("message:", "message has no value.")]
+    [InlineData("handleExistingInvites:", "handleExistingInvites has no value.")]
+    [InlineData("allow:", "allow has no value.")]
+    [InlineData("allow:\n  domains:", "allow.domains has no value.")]
+    public void Load_KeyWithoutValue_Fails(string yaml, string expected)
+    {
+        var ex = Assert.Throws<SettingsException>(() => LoadText(yaml));
+
+        Assert.Equal(expected, Assert.Single(ex.Errors));
+    }
+
+    [Fact]
+    public void Load_EmptyQuotedMessage_MeansNoMessage()
+    {
+        Assert.Null(LoadText("message: \"\"").Message);
+    }
 }

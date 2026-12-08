@@ -19,6 +19,7 @@ public static class Constants
     public const int MaxMaxResponsesPerRun = 500;
     public const int MaxMessageChars = 1000;
     public const char EmailSeparator = '@';
+    public static readonly string[] YamlNullScalars = ["", "~", "null", "Null", "NULL"];
     public const string MicrosoftUtcZone = "tzone://Microsoft/Utc";
 
     public const string EncryptionKeyEnv = "AHD_ENCRYPTION_KEY";

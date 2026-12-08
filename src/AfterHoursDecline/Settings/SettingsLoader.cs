@@ -1,6 +1,10 @@
+using System.Runtime.Serialization;
 using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
+using YamlDotNet.RepresentationModel;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
+using YamlDotNet.Serialization.NodeDeserializers;
 
 namespace AfterHoursDecline.Settings;
 
@@ -20,12 +24,18 @@ public static class SettingsLoader
     public static DeclineSettings Load(string path)
     {
         SettingsDto dto;
+        var errors = new List<string>();
         try
         {
             var deserializer = new DeserializerBuilder()
                 .WithNamingConvention(CamelCaseNamingConvention.Instance)
+                .WithDuplicateKeyChecking()
+                .WithTypeInspector(inner => new SettingNameInspector(inner))
+                .WithNodeDeserializer(new ShapeCheck(), s => s.After<NullNodeDeserializer>())
                 .Build();
-            dto = deserializer.Deserialize<SettingsDto?>(File.ReadAllText(path)) ?? new SettingsDto();
+            var text = File.ReadAllText(path);
+            dto = deserializer.Deserialize<SettingsDto?>(text) ?? new SettingsDto();
+            CheckKeysHaveValues(text, errors);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -33,10 +43,10 @@ public static class SettingsLoader
         }
         catch (YamlException ex)
         {
-            throw new SettingsException([$"Cannot parse {path}: {ex.Message}"]);
+            var reason = ex.InnerException?.Message ?? ex.Message;
+            throw new SettingsException([$"Cannot parse {path} at line {ex.Start.Line}, column {ex.Start.Column}: {reason}"]);
         }
 
-        var errors = new List<string>();
         var settings = Build(dto, errors);
         if (errors.Count > 0)
         {
@@ -120,6 +130,114 @@ public static class SettingsLoader
         {
             errors.Add($"{name} is {value} but must be between {min} and {max}.");
         }
+    }
+
+    private static void CheckKeysHaveValues(string text, List<string> errors)
+    {
+        var stream = new YamlStream();
+        stream.Load(new StringReader(text));
+        if (stream.Documents.FirstOrDefault()?.RootNode is YamlMappingNode root)
+        {
+            CheckKeysHaveValues(root, string.Empty, errors);
+        }
+    }
+
+    private static void CheckKeysHaveValues(YamlMappingNode mapping, string prefix, List<string> errors)
+    {
+        foreach (var (key, value) in mapping.Children)
+        {
+            var name = prefix + key;
+            if (value is YamlScalarNode { Style: ScalarStyle.Plain } scalar && Constants.YamlNullScalars.Contains(scalar.Value ?? string.Empty))
+            {
+                errors.Add($"{name} has no value.");
+            }
+            else if (value is YamlMappingNode nested)
+            {
+                CheckKeysHaveValues(nested, name + ".", errors);
+            }
+        }
+    }
+
+    private enum NodeShape
+    {
+        Value,
+        List,
+        Mapping
+    }
+
+    private sealed class ShapeCheck : INodeDeserializer
+    {
+        public bool Deserialize(
+            IParser reader,
+            Type expectedType,
+            Func<IParser, Type, object?> nestedObjectDeserializer,
+            out object? value,
+            ObjectDeserializer rootDeserializer)
+        {
+            value = null;
+            NodeShape? found = reader.Current switch
+            {
+                Scalar => NodeShape.Value,
+                SequenceStart => NodeShape.List,
+                MappingStart => NodeShape.Mapping,
+                _ => null
+            };
+            var expected = ShapeOf(expectedType);
+            if (found is null || expected is null || found == expected)
+            {
+                return false;
+            }
+            throw new YamlException(
+                reader.Current!.Start, reader.Current.End, $"Expected {Describe(expected.Value)}, but found {Describe(found.Value)}.");
+        }
+
+        private static NodeShape? ShapeOf(Type type)
+        {
+            var underlying = Nullable.GetUnderlyingType(type) ?? type;
+            if (underlying == typeof(object))
+            {
+                return null;
+            }
+            if (underlying == typeof(string) || underlying.IsPrimitive || underlying.IsEnum)
+            {
+                return NodeShape.Value;
+            }
+            return typeof(System.Collections.IEnumerable).IsAssignableFrom(underlying) ? NodeShape.List : NodeShape.Mapping;
+        }
+
+        private static string Describe(NodeShape shape) => shape switch
+        {
+            NodeShape.Value => "a single value",
+            NodeShape.List => "a list",
+            _ => "key: value settings"
+        };
+    }
+
+    private sealed class SettingNameInspector(ITypeInspector inner) : ITypeInspector
+    {
+        public IEnumerable<IPropertyDescriptor> GetProperties(Type type, object? container) =>
+            inner.GetProperties(type, container);
+
+        public IPropertyDescriptor GetProperty(
+            Type type, object? container, string name, bool ignoreUnmatched, bool caseInsensitivePropertyMatching)
+        {
+            try
+            {
+                return inner.GetProperty(type, container, name, ignoreUnmatched, caseInsensitivePropertyMatching);
+            }
+            catch (SerializationException)
+            {
+                throw new SerializationException($"Unknown setting '{name}'.");
+            }
+        }
+
+        public string GetEnumName(Type enumType, string name) => inner.GetEnumName(enumType, name);
+
+        public string GetEnumValue(object enumValue) => inner.GetEnumValue(enumValue);
+
+        public bool HasParseMethod(Type type) => inner.HasParseMethod(type);
+
+        public object? Parse(string value, Type type) => inner.Parse(value, type);
     }
 
     private sealed class SettingsDto
