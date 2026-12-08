@@ -138,29 +138,33 @@ Exit codes:
 
 ## Connecting Outlook and Microsoft 365
 
-Each person registers their own app. There is no shared app and no client secret.
+The project ships no app registration. Register your own app with the steps below, or use one your IT team registered for everyone (see [For IT teams](#for-it-teams)). The app needs no client secret. The steps below make an app that accepts personal Microsoft accounts (Outlook.com) as well as work and school accounts.
 
 1. In the Microsoft Entra admin center, go to App registrations and create a new registration. Under supported account types, choose "Any Entra ID Tenant + Personal Microsoft accounts" (older screens say "Accounts in any organizational directory and personal Microsoft accounts"). Then the same app works for a work account and for an Outlook.com account.
 2. Under Authentication, add a platform "Mobile and desktop applications" with the redirect URI `http://localhost`.
-3. On the same page, turn on "Allow public client flows". This is needed for device code sign-in.
+3. If you will sign in with `--device-code`, turn on "Allow public client flows" on the same page. Browser sign-in works without it.
 4. Under API permissions, add the delegated Microsoft Graph permissions `Calendars.ReadWrite` and `MailboxSettings.Read`.
 5. Copy the application (client) ID into `AHD_MS_CLIENT_ID`.
 
 If you change the account type after registering and Entra says "requestedAccessTokenVersion is invalid", open the app's Manifest, set `requestedAccessTokenVersion` (under `api`) to `2`, save, then change the account type.
 
-Leave `AHD_MS_TENANT` unset to use the default `organizations`, which accepts any work or school account, or set it to your tenant ID.
+Leave `AHD_MS_TENANT` unset to use the default `organizations`, which accepts any work or school account, or set it to your tenant ID or domain. An app registered for one tenant only ("Accounts in this organizational directory only") needs `AHD_MS_TENANT` set to that tenant's ID or domain. With the default `organizations`, sign-in to such an app fails with error AADSTS50194.
 
-For an Outlook.com account, set `AHD_MS_TENANT=consumers` before you run `after-hours-decline sign-in`.
+For an Outlook.com account, set `AHD_MS_TENANT` to `consumers` before you run `sign-in`.
 
-A work or school account may need admin approval, depending on whether your tenant lets users approve apps themselves. If sign-in says "Need admin approval", someone with the Global Administrator, Application Administrator or Cloud Application Administrator role approves the app once. In the Entra admin center they go to App registrations > All applications > your app > API permissions and choose `Grant admin consent for <your organization>`. Being an administrator of your own computer is not enough.
+A work or school account may need admin approval, depending on whether your tenant lets users approve apps themselves. If sign-in says "Need admin approval", someone with the Global Administrator, Application Administrator or Cloud Application Administrator role approves the app once. In the Entra admin center they go to App registrations > All applications > your app > API permissions and choose `Grant admin consent for <your organization>`. When the app is registered in another tenant, such as your own test tenant, it isn't listed there. An administrator of the work tenant then opens `https://login.microsoftonline.com/<tenant-id>/adminconsent?client_id=<client-id>` instead, with the work tenant's ID and the app's client ID. Being an administrator of your own computer is not enough.
 
 ### Where to sign in
 
-Run `sign-in` in a normal terminal window so the browser can open. You can sign in on any machine with a browser, then copy the encrypted token file `tokens-owner.bin` from its data folder to the data folder where the service runs, for example the Docker `/data` volume. Use the same `AHD_ENCRYPTION_KEY` on both.
+Run `sign-in` in a normal terminal window so the browser can open and you can see the progress. You can sign in on any machine with a browser, then copy the encrypted token file `tokens-owner.bin` from its data folder to the data folder where the service runs, for example the Docker `/data` volume. Set the same `AHD_ENCRYPTION_KEY`, `AHD_MS_CLIENT_ID` and `AHD_MS_TENANT` on both machines.
 
-For a machine without a browser, run `after-hours-decline sign-in --device-code` and follow the printed message. Some tenants block device code sign-in. If yours does, sign in on another machine and copy the file.
+For a machine without a browser, run `./after-hours-decline sign-in --device-code` (`.\after-hours-decline sign-in --device-code` in PowerShell) and follow the printed message. Some tenants block device code sign-in. If yours does, sign in on another machine and copy the file.
 
-If the sign-in expires, the service logs a message to run `sign-in` again.
+If sign-in fails, the log line `Command failed:` names the error. For a Microsoft sign-in error it gives the MSAL error code and the AADSTS number, such as `AADSTS50194`. Search Microsoft's documentation for that number.
+
+If the sign-in expires, the service logs `The sign-in has expired. Run: sign-in`. Without a saved sign-in, it logs `No cached sign-in. Run: sign-in`. If `tokens-owner.bin` can't be decrypted with `AHD_ENCRYPTION_KEY`, for example after the key changed, the service logs a warning and treats the sign-in as missing. Run `sign-in` again in each case.
+
+To switch to a different account, run `sign-in` again and sign in with the other account. The new account replaces the old one in `tokens-owner.bin`. Answers already sent from the old account stay.
 
 ## How it behaves
 
@@ -199,6 +203,21 @@ If the organizer moves a meeting you had accepted, Outlook marks it unanswered a
 A recurring series is answered one occurrence at a time. Occurrences inside your working hours are left for you.
 
 If an answer fails, the service logs a warning and tries that invite again on the next poll.
+
+## For IT teams
+
+An IT team can register one app for everyone in the company tenant. Each person then sets `AHD_MS_CLIENT_ID` to that app's ID and skips the registration steps in [Connecting Outlook](#connecting-outlook-and-microsoft-365).
+
+1. In the Microsoft Entra admin center, go to App registrations and create a new registration. A single tenant app ("Accounts in this organizational directory only") is enough for work accounts. With a single tenant app, each person sets `AHD_MS_TENANT` to the tenant ID or domain, because the default `organizations` sign-in fails with error AADSTS50194. Outlook.com accounts need an app that accepts personal Microsoft accounts.
+2. Under Authentication, add the platform "Mobile and desktop applications" with the redirect URI `http://localhost`. The app is a public client and needs no client secret.
+3. Turn on "Allow public client flows" only if people will sign in with `--device-code`.
+4. Under API permissions, add the delegated Microsoft Graph permissions `Calendars.ReadWrite` and `MailboxSettings.Read` and nothing else.
+5. Grant admin consent so people aren't asked for approval: API permissions > `Grant admin consent for <organization>`. When the app is registered in another tenant, an administrator of the company tenant opens `https://login.microsoftonline.com/<tenant-id>/adminconsent?client_id=<client-id>` instead.
+6. Give people the application (client) ID and the tenant ID.
+
+Each person creates their own `AHD_ENCRYPTION_KEY` and signs in with their own account. Each copy of the program answers only invites in the calendar of the account that signed in.
+
+IT can build the program from source with the commands in [Setup](#setup), which use the release build options apart from the version number.
 
 ## Running it
 
