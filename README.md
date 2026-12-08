@@ -75,6 +75,26 @@ The full steps, including Docker and running it at startup, are in [docs/SETUP.m
 
 [calendar-padding](https://github.com/juliaaz1/calendar-padding) adds travel, prep and wrap-up time around your Outlook events, shows your personal calendars as busy at work, and can close a day once it has enough meetings. The two run side by side.
 
+## Common questions
+
+**Can Outlook automatically decline meetings outside my working hours?**
+Outlook marks those invites as outside your working hours but never answers them. after-hours-decline reads the working hours you set in Outlook and declines invites outside them, or accepts them as tentative, with a short note to the organizer.
+
+**How do I decline only some occurrences of a recurring meeting?**
+after-hours-decline answers each occurrence outside your working hours on its own and leaves the others for you. A series that falls completely outside your working hours gets one decline for the whole series, so the organizer gets one email.
+
+**Does it work with Teams meetings, new Outlook and Outlook on the web?**
+Yes. Teams meetings are calendar invites, and the service works on your calendar through Microsoft Graph, so the Outlook app you use doesn't matter. Set your working hours in classic Outlook for Windows, because Microsoft Graph can't read working hours set in new Outlook or Outlook on the web yet.
+
+**Does it work with a personal Outlook.com account?**
+Yes. It works with work and school accounts and with Outlook.com. See [docs/SETUP.md](docs/SETUP.md) for the one setting an Outlook.com account needs.
+
+**Can I keep meetings from my manager or my own company?**
+Yes. Put their email address, their domain or a word from the meeting title in the `allow` list, and the service never answers those invites.
+
+**Do I need Power Automate or admin rights?**
+You don't need Power Automate. The service signs in with a Microsoft Entra app that you or your IT team register. A work account may need an administrator to approve that app once.
+
 ## Why this exists
 
 People have asked Microsoft for this for years, and the answers on Microsoft Q&A are still workarounds. This is a small service that does the one job well.
