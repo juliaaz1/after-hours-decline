@@ -11,12 +11,27 @@ public sealed class GraphJsonTests
     [InlineData("notResponded", ResponseType.NotResponded)]
     [InlineData("NOTRESPONDED", ResponseType.NotResponded)]
     [InlineData("tentativelyAccepted", ResponseType.TentativelyAccepted)]
-    [InlineData("5", ResponseType.NotResponded)]
-    public void Enum_ReadsNamesInAnyCaseAndNumbers(string value, ResponseType expected)
+    public void Enum_ReadsNamesInAnyCase(string value, ResponseType expected)
     {
         var e = ReadEvent($$"""{ "responseStatus": { "response": "{{value}}" } }""");
 
         Assert.Equal(expected, e.ResponseStatus?.Response);
+    }
+
+    [Theory]
+    [InlineData("5")]
+    [InlineData("-1")]
+    [InlineData("0")]
+    [InlineData("accepted, declined")]
+    [InlineData("accepted,declined")]
+    [InlineData(" notResponded")]
+    [InlineData("")]
+    public void Enum_NumbersListsAndOtherText_AreUnknown(string value)
+    {
+        var e = ReadEvent($$"""{ "type": "{{value}}", "responseStatus": { "response": "{{value}}" } }""");
+
+        Assert.Null(e.Type);
+        Assert.Null(e.ResponseStatus?.Response);
     }
 
     [Fact]

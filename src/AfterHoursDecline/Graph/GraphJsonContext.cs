@@ -113,7 +113,8 @@ internal sealed class LenientEnumConverter<T> : JsonConverter<T?> where T : stru
             return null;
         }
         var text = reader.GetString();
-        return !string.IsNullOrEmpty(text) && Enum.TryParse<T>(text, true, out var value) ? value : null;
+        var name = Enum.GetNames<T>().FirstOrDefault(n => n.Equals(text, StringComparison.OrdinalIgnoreCase));
+        return name is null ? null : Enum.Parse<T>(name);
     }
 
     public override void Write(Utf8JsonWriter writer, T? value, JsonSerializerOptions options)
