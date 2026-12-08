@@ -14,7 +14,7 @@ public static class PrivateFiles
         {
             File.SetUnixFileMode(directory, Constants.PrivateFolderMode);
         }
-        catch (UnauthorizedAccessException)
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
         }
     }
@@ -41,7 +41,7 @@ public static class PrivateFiles
         {
             File.SetUnixFileMode(stream.SafeFileHandle, Constants.PrivateFileMode);
         }
-        catch (UnauthorizedAccessException)
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
         }
     }
@@ -56,7 +56,7 @@ public static class PrivateFiles
         {
             File.SetUnixFileMode(path, Constants.PrivateFileMode);
         }
-        catch (UnauthorizedAccessException)
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
         }
     }
