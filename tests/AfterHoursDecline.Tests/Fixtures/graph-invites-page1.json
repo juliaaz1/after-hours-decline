@@ -1,5 +1,5 @@
 {
-  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#users('owner')/calendarView(id,subject,start,end,isAllDay,isOrganizer,responseStatus,organizer,isCancelled,createdDateTime,type)",
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#users('owner')/calendarView(id,subject,start,end,isAllDay,isOrganizer,responseStatus,organizer,isCancelled,createdDateTime,type,seriesMasterId)",
   "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/calendarView?startDateTime=2026-12-07T17:00:00&endDateTime=2027-02-05T17:00:00&$skiptoken=page2",
   "value": [
     {

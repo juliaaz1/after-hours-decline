@@ -24,6 +24,8 @@ public static class GraphInviteMapper
         var subject = e.Subject ?? string.Empty;
         var organizer = e.Organizer?.EmailAddress?.Address ?? string.Empty;
         var createdInstant = Instant.FromDateTimeOffset(created);
+        var seriesMasterId = string.IsNullOrEmpty(e.SeriesMasterId) ? null : e.SeriesMasterId;
+        var type = ToInviteType(e.Type);
 
         if (e.IsAllDay == true)
         {
@@ -42,7 +44,9 @@ public static class GraphInviteMapper
                 endDay,
                 subject,
                 organizer,
-                createdInstant);
+                createdInstant,
+                seriesMasterId,
+                type);
         }
 
         var start = ParseUtc(e.Start);
@@ -51,8 +55,17 @@ public static class GraphInviteMapper
         {
             return null;
         }
-        return new Invite(e.Id, start.Value, end.Value, false, null, null, subject, organizer, createdInstant);
+        return new Invite(
+            e.Id, start.Value, end.Value, false, null, null, subject, organizer, createdInstant, seriesMasterId, type);
     }
+
+    private static InviteType ToInviteType(EventType? type) => type switch
+    {
+        EventType.Occurrence => InviteType.Occurrence,
+        EventType.Exception => InviteType.Exception,
+        EventType.SeriesMaster => InviteType.SeriesMaster,
+        _ => InviteType.SingleInstance
+    };
 
     private static LocalDateTime? ParseLocal(DateTimeTimeZone? value)
     {

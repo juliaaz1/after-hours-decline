@@ -1,8 +1,9 @@
 {
-  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#users('owner')/calendarView(id,subject,start,end,isAllDay,isOrganizer,responseStatus,organizer,isCancelled,createdDateTime,type)",
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#users('owner')/calendarView(id,subject,start,end,isAllDay,isOrganizer,responseStatus,organizer,isCancelled,createdDateTime,type,seriesMasterId)",
   "value": [
     {
       "id": "occurrence-notresponded",
+      "seriesMasterId": "series-offsite",
       "subject": "Weekend offsite",
       "start": { "dateTime": "2026-12-12T00:00:00.0000000", "timeZone": "UTC" },
       "end": { "dateTime": "2026-12-15T00:00:00.0000000", "timeZone": "UTC" },

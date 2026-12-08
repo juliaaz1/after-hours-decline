@@ -47,6 +47,29 @@ public sealed class GraphInviteMapperTests
         Assert.Equal("Quarterly budget review", invite.Subject);
         Assert.Equal("pat@example.com", invite.OrganizerAddress);
         Assert.Equal(Instant.FromUtc(2026, 12, 5, 10, 0), invite.Created);
+        Assert.Null(invite.SeriesMasterId);
+        Assert.Equal(InviteType.SingleInstance, invite.Type);
+    }
+
+    [Theory]
+    [InlineData("occurrence-1", InviteType.Occurrence)]
+    [InlineData("exception-1", InviteType.Exception)]
+    public void Map_SeriesMember_ReadsSeriesMasterIdAndType(string id, InviteType type)
+    {
+        var invite = GraphInviteMapper.Map(Fixture(id));
+
+        Assert.NotNull(invite);
+        Assert.Equal("master-1", invite.SeriesMasterId);
+        Assert.Equal(type, invite.Type);
+    }
+
+    [Fact]
+    public void Map_NoType_IsSingleInstance()
+    {
+        var e = Fixture("timed-1");
+        e.Type = null;
+
+        Assert.Equal(InviteType.SingleInstance, GraphInviteMapper.Map(e)!.Type);
     }
 
     [Fact]

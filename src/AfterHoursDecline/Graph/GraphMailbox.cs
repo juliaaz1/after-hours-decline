@@ -36,9 +36,10 @@ public sealed class GraphMailbox : IMailbox
         _logger = logger;
     }
 
-    public async Task<IReadOnlyList<Invite>> ReadPendingInvitesAsync(Instant from, Instant to, CancellationToken ct)
+    public async Task<PendingInvites> ReadPendingInvitesAsync(Instant from, Instant to, CancellationToken ct)
     {
         var invites = new List<Invite>();
+        var seriesNotAllPending = new HashSet<string>(StringComparer.Ordinal);
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
         var seenLinks = new HashSet<string>(StringComparer.Ordinal);
         var total = 0;
@@ -58,13 +59,18 @@ public sealed class GraphMailbox : IMailbox
             {
                 total++;
                 var invite = GraphInviteMapper.Map(e);
+                var pending = invite is not null && GraphInviteMapper.IsPendingInvite(e);
                 if (invite is null)
                 {
                     skipped++;
                 }
-                else if (seenIds.Add(invite.EventId) && GraphInviteMapper.IsPendingInvite(e))
+                else if (seenIds.Add(invite.EventId) && pending)
                 {
                     invites.Add(invite);
+                }
+                if (!pending && !string.IsNullOrEmpty(e.SeriesMasterId))
+                {
+                    seriesNotAllPending.Add(e.SeriesMasterId);
                 }
             }
             var nextLink = page.OdataNextLink;
@@ -90,7 +96,7 @@ public sealed class GraphMailbox : IMailbox
             throw new InvalidDataException($"None of the {total} calendar items could be read.");
         }
         _logger.LogInformation("Read {Count} pending invites, skipped {Skipped} unreadable items", invites.Count, skipped);
-        return invites;
+        return new PendingInvites(invites, seriesNotAllPending);
     }
 
     public async Task<OwnerHours> ReadWorkingHoursAsync(CancellationToken ct)

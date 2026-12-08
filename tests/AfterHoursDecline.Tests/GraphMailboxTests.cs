@@ -53,7 +53,7 @@ public sealed class GraphMailboxTests
     {
         var (mailbox, _, _) = Create();
 
-        var invites = await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None);
+        var invites = (await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None)).Invites;
 
         Assert.Equal(["inv-pending", "occurrence-notresponded"], invites.Select(i => i.EventId));
     }
@@ -95,7 +95,7 @@ public sealed class GraphMailboxTests
     {
         var (mailbox, _, _) = Create();
 
-        var invites = await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None);
+        var invites = (await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None)).Invites;
 
         var invite = Assert.Single(invites, i => i.EventId == "inv-pending");
         Assert.Equal("Quarterly budget review", invite.Subject);
@@ -193,7 +193,7 @@ public sealed class GraphMailboxTests
                 page < Constants.GraphMaxPages ? $"https://graph.microsoft.com/v1.0/me/calendarView?$skiptoken=p{page}" : null));
         });
 
-        var invites = await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None);
+        var invites = (await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None)).Invites;
 
         Assert.Single(invites);
         Assert.Equal(Constants.GraphMaxPages, handler.Requests.Count);
@@ -204,7 +204,7 @@ public sealed class GraphMailboxTests
     {
         var (mailbox, _, logger) = Create();
 
-        var invites = await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None);
+        var invites = (await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None)).Invites;
 
         Assert.DoesNotContain(invites, i => i.EventId == "malformed-start");
         var entry = Assert.Single(logger.Entries);
@@ -227,9 +227,47 @@ public sealed class GraphMailboxTests
     {
         var (mailbox, _, _) = Create((_, _) => FakeResponse.Ok("""{ "value": [] }"""));
 
-        var invites = await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None);
+        var invites = (await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None)).Invites;
 
         Assert.Empty(invites);
+    }
+
+    private static string SeriesOccurrence(string id, string seriesMasterId, string response, bool cancelled = false, string start = "2026-12-08T15:00:00.0000000") =>
+        $$"""
+            {
+              "id": "{{id}}",
+              "seriesMasterId": "{{seriesMasterId}}",
+              "type": "occurrence",
+              "subject": "Morning standup",
+              "start": { "dateTime": "{{start}}", "timeZone": "UTC" },
+              "end": { "dateTime": "2026-12-08T15:30:00.0000000", "timeZone": "UTC" },
+              "isAllDay": false,
+              "isOrganizer": false,
+              "isCancelled": {{(cancelled ? "true" : "false")}},
+              "createdDateTime": "2026-12-05T10:00:00Z",
+              "responseStatus": { "response": "{{response}}" },
+              "organizer": { "emailAddress": { "address": "pat@example.com" } }
+            }
+            """;
+
+    [Fact]
+    public async Task ReadPendingInvites_SeriesWithAnOccurrenceThatIsNotPending_IsReported()
+    {
+        var page = "{ \"value\": [" + string.Join(",",
+            SeriesOccurrence("a-1", "series-a", "notResponded"),
+            SeriesOccurrence("a-2", "series-a", "accepted"),
+            SeriesOccurrence("b-1", "series-b", "notResponded"),
+            SeriesOccurrence("c-1", "series-c", "notResponded", start: "not a date"),
+            SeriesOccurrence("c-2", "series-c", "notResponded"),
+            SeriesOccurrence("d-1", "series-d", "notResponded", cancelled: true),
+            SeriesOccurrence("d-2", "series-d", "notResponded")) + "] }";
+        var (mailbox, _, _) = Create((_, _) => FakeResponse.Ok(page));
+
+        var read = await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None);
+
+        Assert.Equal(["a-1", "b-1", "c-2", "d-2"], read.Invites.Select(i => i.EventId));
+        Assert.All(read.Invites, i => Assert.Equal(InviteType.Occurrence, i.Type));
+        Assert.Equal(["series-a", "series-c", "series-d"], read.SeriesNotAllPending.Order());
     }
 
     [Fact]

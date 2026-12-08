@@ -636,4 +636,216 @@ public sealed class DeclineRunnerTests : IDisposable
             "Weekend retreat",
             "kim@example.com",
             CreatedAfterMarker);
+
+    private static readonly LocalDate FirstDay = new(2026, 12, 8);
+    private static readonly LocalDate HorizonEnd = new(2027, 2, 5);
+
+    private static Invite Occurrence(
+        string seriesMasterId, LocalDate day, int hour, int minutes = 30, Instant? created = null, int minute = 0) =>
+        Timed(
+            $"{seriesMasterId}-{day:yyyyMMdd}",
+            (day + new LocalTime(hour, minute)).InZoneStrictly(Pacific).ToInstant(),
+            (day + new LocalTime(hour, minute)).InZoneStrictly(Pacific).ToInstant() + Duration.FromMinutes(minutes),
+            "Morning standup",
+            "lead@example.com",
+            created) with
+        {
+            SeriesMasterId = seriesMasterId,
+            Type = InviteType.Occurrence
+        };
+
+    private static List<Invite> Series(
+        string seriesMasterId, int hour, Period step, Func<LocalDate, bool>? onDay = null, Instant? created = null)
+    {
+        var occurrences = new List<Invite>();
+        for (var day = FirstDay; day < HorizonEnd; day += step)
+        {
+            if (onDay?.Invoke(day) ?? true)
+            {
+                occurrences.Add(Occurrence(seriesMasterId, day, hour, created: created));
+            }
+        }
+        return occurrences;
+    }
+
+    private static List<Invite> WeekdayStandup(Instant? created = null) =>
+        Series("evt-standup-master", 7, Period.FromDays(1), MondayToFriday.IsWorkingDay, created);
+
+    private static List<Invite> WeeklyEveningSync(Instant? created = null) =>
+        Series("evt-sync-master", 18, Period.FromWeeks(1), created: created);
+
+    [Fact]
+    public async Task RunOnce_DailySeriesBeforeHours_AnswersTheSeriesOnceAndStillAnswersOtherInvites()
+    {
+        WriteMarker(MarkerTime);
+        var standup = WeekdayStandup();
+        _mailbox.Invites.AddRange([.. standup, Weekend(), Evening()]);
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.True(standup.Count > 20);
+        Assert.Equal(new RunResult(3, 0, 0, false), result);
+        Assert.Equal(
+            [
+                new SentResponse("evt-weekend-7f3a", Decision.Decline, Message),
+                new SentResponse("evt-standup-master", Decision.Decline, Message),
+                new SentResponse("evt-evening-91bc", Decision.Decline, Message)
+            ],
+            _mailbox.Responses.OrderByDescending(r => r.EventId));
+        AssertNoPrivateText(_logger.AllText());
+    }
+
+    [Fact]
+    public async Task RunOnce_WeeklySeries_SendsOneAnswerForTheSeries()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange(WeeklyEveningSync());
+
+        var result = await Runner(Settings(ResponseAction.Tentative)).RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(0, 1, 0, false), result);
+        Assert.Equal(
+            new SentResponse("evt-sync-master", Decision.Tentative, Message),
+            Assert.Single(_mailbox.Responses));
+    }
+
+    [Fact]
+    public async Task RunOnce_SeriesWithAnOccurrenceInsideHours_AnswersEachOccurrenceAndCountsTheSeriesOnceForTheCap()
+    {
+        WriteMarker(MarkerTime);
+        var master = "evt-mixed-master";
+        _mailbox.Invites.AddRange(
+        [
+            Occurrence(master, FirstDay, 18),
+            Occurrence(master, FirstDay.PlusDays(1), 18),
+            Occurrence(master, FirstDay.PlusDays(2), 18),
+            Occurrence(master, FirstDay.PlusDays(3), 10) with { Type = InviteType.Exception },
+            Weekend()
+        ]);
+
+        var result = await Runner(Settings(maxResponsesPerRun: 2)).RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(4, 0, 0, false), result);
+        Assert.Equal(
+            ["evt-mixed-master-20261208", "evt-mixed-master-20261209", "evt-mixed-master-20261210", "evt-weekend-7f3a"],
+            _mailbox.Responses.Select(r => r.EventId).Order());
+    }
+
+    [Fact]
+    public async Task RunOnce_SeriesWithMixedAnswers_AnswersEachOccurrence()
+    {
+        WriteMarker(MarkerTime);
+        var master = "evt-mixed-master";
+        _mailbox.Invites.AddRange([Occurrence(master, FirstDay, 18), Occurrence(master, FirstDay.PlusDays(1), 16, 60, minute: 30)]);
+
+        var result = await Runner(Settings(partlyOutside: PartlyOutsidePolicy.Tentative))
+            .RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 1, 0, false), result);
+        Assert.DoesNotContain(_mailbox.Responses, r => r.EventId == master);
+    }
+
+    [Fact]
+    public async Task RunOnce_SeriesWithAnOccurrenceTheOwnerAnswered_AnswersOccurrencesNotTheSeries()
+    {
+        WriteMarker(MarkerTime);
+        var sync = WeeklyEveningSync();
+        _mailbox.Invites.AddRange(sync);
+        _mailbox.SeriesNotAllPending.Add("evt-sync-master");
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(sync.Count, 0, 0, false), result);
+        Assert.Equal(sync.Select(i => i.EventId).Order(), _mailbox.Responses.Select(r => r.EventId).Order());
+    }
+
+    [Fact]
+    public async Task RunOnce_SeriesWithAnOccurrenceInProgress_WaitsUntilItEnds()
+    {
+        WriteMarker(MarkerTime);
+        var master = "evt-running-master";
+        _mailbox.Invites.AddRange(
+        [
+            Occurrence(master, new LocalDate(2026, 12, 7), 8, 60, minute: 30),
+            Occurrence(master, new LocalDate(2026, 12, 12), 8, 60, minute: 30),
+            Occurrence(master, new LocalDate(2026, 12, 19), 8, 60, minute: 30),
+            Evening()
+        ]);
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 0, 0, false), result);
+        Assert.Equal("evt-evening-91bc", Assert.Single(_mailbox.Responses).EventId);
+        Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Information && e.Message.Contains("in progress"));
+    }
+
+    [Fact]
+    public async Task RunOnce_TwoSeriesOverACapOfOne_AnswersNone()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([.. WeekdayStandup(), .. WeeklyEveningSync()]);
+
+        var result = await Runner(Settings(maxResponsesPerRun: 1)).RunOnceAsync(false, CancellationToken.None);
+
+        Assert.True(result.Skipped);
+        Assert.Empty(_mailbox.Responses);
+        Assert.Contains("2", Assert.Single(_logger.Entries, e => e.Level == LogLevel.Error).Message);
+    }
+
+    [Fact]
+    public async Task DryRun_Series_PrintsOneLineForTheSeries()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([.. WeeklyEveningSync(), .. WeekdayStandup(), Evening()]);
+
+        var result = await Runner().RunOnceAsync(true, CancellationToken.None);
+
+        Assert.Equal(new RunResult(3, 0, 0, false), result);
+        Assert.Equal(
+            ["decline series 2026-12-08 07:00", "decline series 2026-12-08 18:00", "decline 2026-12-09 18:00"],
+            AnswerLines());
+        Assert.Empty(_mailbox.Responses);
+        AssertNoPrivateText(_stdout.ToString());
+    }
+
+    [Fact]
+    public async Task DryRun_SeriesCreatedBeforeFirstRun_PrintsOneHeldLine()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([.. WeeklyEveningSync(CreatedBeforeMarker), .. WeekdayStandup()]);
+
+        var result = await Runner(Settings(maxResponsesPerRun: 1)).RunOnceAsync(true, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 0, 0, false), result);
+        Assert.Equal(["decline series 2026-12-08 07:00", "held decline series 2026-12-08 18:00"], AnswerLines());
+    }
+
+    [Fact]
+    public async Task RealRun_SeriesCreatedBeforeFirstRun_SendsNothing()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange(WeeklyEveningSync(CreatedBeforeMarker));
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(0, 0, 0, false), result);
+        Assert.Empty(_mailbox.Responses);
+    }
+
+    [Fact]
+    public async Task DryRun_SeriesPartlyCreatedBeforeFirstRun_ListsEachOccurrence()
+    {
+        WriteMarker(MarkerTime);
+        var master = "evt-sync-master";
+        _mailbox.Invites.AddRange(
+        [
+            Occurrence(master, FirstDay, 18, created: CreatedBeforeMarker),
+            Occurrence(master, FirstDay.PlusWeeks(1), 18)
+        ]);
+
+        var result = await Runner().RunOnceAsync(true, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 0, 0, false), result);
+        Assert.Equal(["held decline 2026-12-08 18:00", "decline 2026-12-15 18:00"], AnswerLines());
+    }
 }

@@ -6,7 +6,7 @@ namespace AfterHoursDecline.Running;
 
 public interface IMailbox
 {
-    Task<IReadOnlyList<Invite>> ReadPendingInvitesAsync(Instant from, Instant to, CancellationToken ct);
+    Task<PendingInvites> ReadPendingInvitesAsync(Instant from, Instant to, CancellationToken ct);
 
     Task<WorkingHours> ReadWorkingHoursAsync(CancellationToken ct);
 

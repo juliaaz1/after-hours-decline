@@ -67,10 +67,10 @@ public sealed class DeclineRunner(
             stdout.WriteLine(Constants.WorkingHoursPrefix + hoursText);
         }
 
-        IReadOnlyList<Invite> invites;
+        PendingInvites read;
         try
         {
-            invites = await mailbox.ReadPendingInvitesAsync(now, now + Duration.FromDays(settings.HorizonDays), ct);
+            read = await mailbox.ReadPendingInvitesAsync(now, now + Duration.FromDays(settings.HorizonDays), ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -78,22 +78,22 @@ public sealed class DeclineRunner(
             return Skipped();
         }
 
-        var wouldAnswer = invites
-            .Where(invite => StartsAt(invite, hours.Zone) > now)
-            .Select(invite => new PlannedResponse(invite, decider.Decide(invite, hours)))
-            .Where(p => p.Decision != Decision.None)
-            .OrderBy(p => p.Invite.Start)
+        var wouldAnswer = PlanUnits(read, hours, now, handleCreatedAfter);
+        var plannedUnits = wouldAnswer
+            .Select(unit => unit.Where(a => a.First.Created >= handleCreatedAfter).ToList())
+            .Where(unit => unit.Count > 0)
             .ToList();
-        var planned = wouldAnswer.Where(p => p.Invite.Created >= handleCreatedAfter).ToList();
+        var planned = plannedUnits.SelectMany(unit => unit).OrderBy(a => a.First.Start).ToList();
 
         if (dryRun)
         {
-            foreach (var p in wouldAnswer)
+            var all = wouldAnswer.SelectMany(unit => unit).OrderBy(a => a.First.Start).ToList();
+            foreach (var a in all)
             {
-                var line = DescribeForDryRun(p, hours.Zone);
-                stdout.WriteLine(p.Invite.Created >= handleCreatedAfter ? line : $"{Constants.DryRunHeld} {line}");
+                var line = DescribeForDryRun(a, hours.Zone);
+                stdout.WriteLine(a.First.Created >= handleCreatedAfter ? line : $"{Constants.DryRunHeld} {line}");
             }
-            var held = wouldAnswer.Count - planned.Count;
+            var held = all.Count - planned.Count;
             if (held > 0)
             {
                 _logger.LogInformation(
@@ -102,13 +102,13 @@ public sealed class DeclineRunner(
             }
         }
 
-        if (planned.Count > settings.MaxResponsesPerRun)
+        if (plannedUnits.Count > settings.MaxResponsesPerRun)
         {
             _logger.LogError(
                 "This run would answer {Count} invites, more than " + Constants.MaxResponsesPerRunKey
                 + " ({Max}), so it answered none. Check your Outlook working hours and settings, or raise "
                 + Constants.MaxResponsesPerRunKey + " if that many is expected.",
-                planned.Count,
+                plannedUnits.Count,
                 settings.MaxResponsesPerRun);
             return Skipped();
         }
@@ -151,21 +151,21 @@ public sealed class DeclineRunner(
     }
 
     private async Task<RunResult> RespondAllAsync(
-        IReadOnlyList<PlannedResponse> planned, ResponseCounts counts, CancellationToken ct)
+        IReadOnlyList<PlannedAnswer> planned, ResponseCounts counts, CancellationToken ct)
     {
-        foreach (var p in planned)
+        foreach (var a in planned)
         {
             ct.ThrowIfCancellationRequested();
             try
             {
-                var outcome = await mailbox.RespondAsync(p.Invite.EventId, p.Decision, settings.Message, ct);
+                var outcome = await mailbox.RespondAsync(a.EventId, a.Decision, settings.Message, ct);
                 if (outcome == ResponseOutcome.Gone)
                 {
                     counts.LeftAlone++;
                     _logger.LogInformation(
                         "An invite was gone when answering it (removed, or already answered), so it was left alone");
                 }
-                else if (p.Decision == Decision.Decline)
+                else if (a.Decision == Decision.Decline)
                 {
                     counts.Declined++;
                 }
@@ -194,27 +194,93 @@ public sealed class DeclineRunner(
         return $"{string.Join(", ", days)} {TimePattern.Format(hours.Start)}-{TimePattern.Format(hours.End)} {hours.Zone.Id}";
     }
 
-    private static RunResult CountPlanned(IReadOnlyList<PlannedResponse> planned) =>
+    private static RunResult CountPlanned(IReadOnlyList<PlannedAnswer> planned) =>
         new(
-            planned.Count(p => p.Decision == Decision.Decline),
-            planned.Count(p => p.Decision == Decision.Tentative),
+            planned.Count(a => a.Decision == Decision.Decline),
+            planned.Count(a => a.Decision == Decision.Tentative),
             0,
             false);
 
     private static RunResult Skipped() => new(0, 0, 0, true);
 
-    private static string DescribeForDryRun(PlannedResponse p, DateTimeZone zone)
+    private static string DescribeForDryRun(PlannedAnswer a, DateTimeZone zone)
     {
-        var action = p.Decision == Decision.Decline ? Constants.DryRunDecline : Constants.DryRunTentative;
-        if (p.Invite.IsAllDay)
+        var action = a.Decision == Decision.Decline ? Constants.DryRunDecline : Constants.DryRunTentative;
+        if (a.IsSeries)
         {
-            var day = p.Invite.AllDayStart ?? p.Invite.Start.InUtc().Date;
+            action = $"{action} {Constants.DryRunSeries}";
+        }
+        if (a.First.IsAllDay)
+        {
+            var day = a.First.AllDayStart ?? a.First.Start.InUtc().Date;
             return $"{action} {DatePattern.Format(day)} {Constants.DryRunAllDay}";
         }
-        return $"{action} {DateTimePattern.Format(p.Invite.Start.InZone(zone).LocalDateTime)}";
+        return $"{action} {DateTimePattern.Format(a.First.Start.InZone(zone).LocalDateTime)}";
     }
 
-    private sealed record PlannedResponse(Invite Invite, Decision Decision);
+    private List<List<PlannedAnswer>> PlanUnits(
+        PendingInvites read, WorkingHours hours, Instant now, Instant handleCreatedAfter)
+    {
+        var units = new List<List<PlannedAnswer>>();
+        foreach (var invite in read.Invites.Where(i => !i.IsInSeries && StartsAt(i, hours.Zone) > now))
+        {
+            var decision = decider.Decide(invite, hours);
+            if (decision != Decision.None)
+            {
+                units.Add([new PlannedAnswer(invite.EventId, decision, invite, false)]);
+            }
+        }
+        foreach (var series in read.Invites.Where(i => i.IsInSeries).GroupBy(i => i.SeriesMasterId!))
+        {
+            var unit = PlanSeries(series.Key, series.ToList(), read, hours, now, handleCreatedAfter);
+            if (unit.Count > 0)
+            {
+                units.Add(unit);
+            }
+        }
+        return units;
+    }
+
+    private List<PlannedAnswer> PlanSeries(
+        string seriesMasterId,
+        IReadOnlyList<Invite> occurrences,
+        PendingInvites read,
+        WorkingHours hours,
+        Instant now,
+        Instant handleCreatedAfter)
+    {
+        var upcoming = occurrences
+            .Where(i => StartsAt(i, hours.Zone) > now)
+            .OrderBy(i => i.Start)
+            .Select(i => new PlannedAnswer(i.EventId, decider.Decide(i, hours), i, false))
+            .ToList();
+        var answers = upcoming.Where(a => a.Decision != Decision.None).ToList();
+        if (answers.Count == 0)
+        {
+            return [];
+        }
+        var created = answers.Select(a => a.First.Created >= handleCreatedAfter).Distinct().ToList();
+        var oneAnswer = !read.SeriesNotAllPending.Contains(seriesMasterId)
+            && answers.Count == upcoming.Count
+            && answers.All(a => a.Decision == answers[0].Decision)
+            && created.Count == 1;
+        if (!oneAnswer)
+        {
+            return answers;
+        }
+        if (upcoming.Count < occurrences.Count)
+        {
+            if (created[0])
+            {
+                _logger.LogInformation(
+                    "A recurring series has a meeting in progress, so the series is answered after that meeting ends");
+            }
+            return [];
+        }
+        return [new PlannedAnswer(seriesMasterId, answers[0].Decision, answers[0].First, true)];
+    }
+
+    private sealed record PlannedAnswer(string EventId, Decision Decision, Invite First, bool IsSeries);
 
     private sealed class ResponseCounts
     {

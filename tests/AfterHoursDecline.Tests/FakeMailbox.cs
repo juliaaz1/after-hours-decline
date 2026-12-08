@@ -15,6 +15,8 @@ public sealed class FakeMailbox(WorkingHours hours) : IMailbox
 
     public List<SentResponse> Responses { get; } = [];
 
+    public HashSet<string> SeriesNotAllPending { get; } = [];
+
     public List<ReadRange> Reads { get; } = [];
 
     public int HoursReads { get; private set; }
@@ -29,14 +31,14 @@ public sealed class FakeMailbox(WorkingHours hours) : IMailbox
 
     public Action<string> AfterRespond { get; set; } = _ => { };
 
-    public Task<IReadOnlyList<Invite>> ReadPendingInvitesAsync(Instant from, Instant to, CancellationToken ct)
+    public Task<PendingInvites> ReadPendingInvitesAsync(Instant from, Instant to, CancellationToken ct)
     {
         Reads.Add(new ReadRange(from, to));
         if (InvitesError is not null)
         {
             throw InvitesError;
         }
-        return Task.FromResult<IReadOnlyList<Invite>>(Invites.ToList());
+        return Task.FromResult(new PendingInvites(Invites.ToList(), SeriesNotAllPending.ToHashSet()));
     }
 
     public Task<WorkingHours> ReadWorkingHoursAsync(CancellationToken ct)
