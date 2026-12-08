@@ -20,10 +20,14 @@ jobs:
           - rid: osx-arm64
             os: macos-latest
     runs-on: ${{ matrix.os }}
+    env:
+      RID: ${{ matrix.rid }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           dotnet-version: "10.0.x"
 
@@ -34,7 +38,7 @@ jobs:
         shell: bash
         run: |
           version="${GITHUB_REF_NAME#v}"
-          dotnet publish src/AfterHoursDecline -c Release -r ${{ matrix.rid }} --self-contained \
+          dotnet publish src/AfterHoursDecline -c Release -r "$RID" --self-contained \
             -p:PublishSingleFile=true -p:DebugType=none -p:Version="$version" \
             -o out/after-hours-decline
           cp settings.example.yaml LICENSE out/after-hours-decline/
@@ -44,16 +48,16 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Compress-Archive -Path out/after-hours-decline -DestinationPath "dist/after-hours-decline-${{ github.ref_name }}-${{ matrix.rid }}.zip"
+          Compress-Archive -Path out/after-hours-decline -DestinationPath "dist/after-hours-decline-${env:GITHUB_REF_NAME}-${env:RID}.zip"
 
       - name: Package (macOS and Linux)
         if: runner.os != 'Windows'
         shell: bash
         run: |
           mkdir -p dist
-          COPYFILE_DISABLE=1 tar -czf "dist/after-hours-decline-${GITHUB_REF_NAME}-${{ matrix.rid }}.tar.gz" -C out after-hours-decline
+          COPYFILE_DISABLE=1 tar -czf "dist/after-hours-decline-${GITHUB_REF_NAME}-${RID}.tar.gz" -C out after-hours-decline
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: ${{ matrix.rid }}
           path: dist/*
@@ -64,11 +68,21 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
         with:
           path: dist
           merge-multiple: true
+
+      - name: Write checksums
+        working-directory: dist
+        run: sha256sum after-hours-decline-* > SHA256SUMS.txt
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/after-hours-decline-*
 
       - name: Create the release
         env:
