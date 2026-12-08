@@ -377,11 +377,23 @@ public sealed class GraphMailboxTests
     public async Task Respond_GraphError_Throws()
     {
         var (mailbox, _, _) = Create((_, _) => new FakeResponse(
-            HttpStatusCode.NotFound,
-            """{ "error": { "code": "ErrorItemNotFound", "message": "Not found." } }"""));
+            HttpStatusCode.Forbidden,
+            """{ "error": { "code": "ErrorAccessDenied", "message": "Access is denied." } }"""));
 
         var ex = await Assert.ThrowsAsync<ODataError>(() =>
             mailbox.RespondAsync("evt-1", Decision.Decline, null, CancellationToken.None));
-        Assert.Equal(404, ex.ResponseStatusCode);
+        Assert.Equal(403, ex.ResponseStatusCode);
+    }
+
+    [Fact]
+    public async Task Respond_NotFound_ReturnsGone()
+    {
+        var (mailbox, _, _) = Create((_, _) => new FakeResponse(
+            HttpStatusCode.NotFound,
+            """{ "error": { "code": "ErrorItemNotFound", "message": "Not found." } }"""));
+
+        var outcome = await mailbox.RespondAsync("evt-1", Decision.Decline, null, CancellationToken.None);
+
+        Assert.Equal(ResponseOutcome.Gone, outcome);
     }
 }

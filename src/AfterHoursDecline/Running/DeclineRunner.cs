@@ -115,9 +115,10 @@ public sealed class DeclineRunner(
 
         var result = dryRun ? CountPlanned(planned) : await RespondAllAsync(planned, counts, ct);
         _logger.LogInformation(
-            "Run finished: {Declined} declined, {Tentative} tentative, dry run {DryRun}",
+            "Run finished: {Declined} declined, {Tentative} tentative, {LeftAlone} left alone, dry run {DryRun}",
             result.Declined,
             result.Tentative,
+            result.LeftAlone,
             dryRun);
         return result;
     }
@@ -157,8 +158,14 @@ public sealed class DeclineRunner(
             ct.ThrowIfCancellationRequested();
             try
             {
-                await mailbox.RespondAsync(p.Invite.EventId, p.Decision, settings.Message, ct);
-                if (p.Decision == Decision.Decline)
+                var outcome = await mailbox.RespondAsync(p.Invite.EventId, p.Decision, settings.Message, ct);
+                if (outcome == ResponseOutcome.Gone)
+                {
+                    counts.LeftAlone++;
+                    _logger.LogInformation(
+                        "An invite was gone when answering it (removed, or already answered), so it was left alone");
+                }
+                else if (p.Decision == Decision.Decline)
                 {
                     counts.Declined++;
                 }
@@ -173,7 +180,7 @@ public sealed class DeclineRunner(
                 _logger.LogWarning("Answering an invite failed: {Reason}", ErrorText.Describe(ex));
             }
         }
-        return new RunResult(counts.Declined, counts.Tentative, counts.Failed, false);
+        return new RunResult(counts.Declined, counts.Tentative, counts.Failed, false, counts.LeftAlone);
     }
 
     private static Instant StartsAt(Invite invite, DateTimeZone zone) =>
@@ -216,5 +223,7 @@ public sealed class DeclineRunner(
         public int Tentative { get; set; }
 
         public int Failed { get; set; }
+
+        public int LeftAlone { get; set; }
     }
 }

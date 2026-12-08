@@ -240,8 +240,8 @@ public sealed class DeclineRunnerTests : IDisposable
         _mailbox.RespondError = id => id == "evt-weekend-7f3a"
             ? new ODataError
             {
-                ResponseStatusCode = 404,
-                Error = new MainError { Code = "ErrorItemNotFound", Message = "Quarterly budget review evt-weekend-7f3a" }
+                ResponseStatusCode = 409,
+                Error = new MainError { Code = "ErrorIrresolvableConflict", Message = "Quarterly budget review evt-weekend-7f3a" }
             }
             : null;
 
@@ -250,9 +250,26 @@ public sealed class DeclineRunnerTests : IDisposable
         Assert.Equal(new RunResult(1, 0, 1, false), result);
         Assert.Equal("evt-evening-91bc", Assert.Single(_mailbox.Responses).EventId);
         var text = _logger.AllText();
-        Assert.Contains("404", text);
-        Assert.Contains("ErrorItemNotFound", text);
+        Assert.Contains("409", text);
+        Assert.Contains("ErrorIrresolvableConflict", text);
         AssertNoPrivateText(text);
+    }
+
+    [Fact]
+    public async Task RunOnce_InviteGoneWhenAnswered_IsLeftAloneAndNotAFailure()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([Weekend(), Evening()]);
+        _mailbox.RespondOutcome = id => id == "evt-weekend-7f3a" ? ResponseOutcome.Gone : ResponseOutcome.Sent;
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 0, 0, false, 1), result);
+        Assert.Equal(Constants.ExitOk, result.ExitCode);
+        Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Information && e.Message.Contains("gone"));
+        Assert.DoesNotContain(_logger.Entries, e => e.Level >= LogLevel.Warning);
+        Assert.Contains(_logger.Entries, e => e.Message == "Run finished: 1 declined, 0 tentative, 1 left alone, dry run False");
+        AssertNoPrivateText(_logger.AllText());
     }
 
     [Fact]
@@ -479,7 +496,7 @@ public sealed class DeclineRunnerTests : IDisposable
 
         await Runner().RunOnceAsync(false, CancellationToken.None);
 
-        Assert.Contains(_logger.Entries, e => e.Message == "Run finished: 3 declined, 0 tentative, dry run False");
+        Assert.Contains(_logger.Entries, e => e.Message == "Run finished: 3 declined, 0 tentative, 0 left alone, dry run False");
         AssertNoPrivateText(_logger.AllText());
         Assert.Empty(_stdout.ToString());
     }

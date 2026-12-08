@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using AfterHoursDecline.Deciding;
 using AfterHoursDecline.Hours;
 using AfterHoursDecline.Running;
@@ -119,7 +120,20 @@ public sealed class GraphMailbox : IMailbox
             zone);
     }
 
-    public async Task RespondAsync(string eventId, Decision decision, string? message, CancellationToken ct)
+    public async Task<ResponseOutcome> RespondAsync(string eventId, Decision decision, string? message, CancellationToken ct)
+    {
+        try
+        {
+            await PostAnswerAsync(eventId, decision, message, ct);
+            return ResponseOutcome.Sent;
+        }
+        catch (ODataError ex) when (ex.ResponseStatusCode == (int)HttpStatusCode.NotFound)
+        {
+            return ResponseOutcome.Gone;
+        }
+    }
+
+    private async Task PostAnswerAsync(string eventId, Decision decision, string? message, CancellationToken ct)
     {
         var comment = string.IsNullOrWhiteSpace(message) ? null : message;
         switch (decision)

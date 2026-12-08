@@ -10,5 +10,5 @@ public interface IMailbox
 
     Task<WorkingHours> ReadWorkingHoursAsync(CancellationToken ct);
 
-    Task RespondAsync(string eventId, Decision decision, string? message, CancellationToken ct);
+    Task<ResponseOutcome> RespondAsync(string eventId, Decision decision, string? message, CancellationToken ct);
 }
