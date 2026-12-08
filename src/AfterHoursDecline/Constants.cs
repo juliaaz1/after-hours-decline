@@ -65,6 +65,7 @@ public static class Constants
     public const int SeriesEndPaddingDays = 2;
 
     public const string FirstRunFileName = "first-run.txt";
+    public const char FirstRunSeparator = ' ';
     public const string RunLockFileName = "run.lock";
     public const string WorkingHoursTimeFormat = "HH:mm";
     public const string WorkingHoursPrefix = "Working hours: ";

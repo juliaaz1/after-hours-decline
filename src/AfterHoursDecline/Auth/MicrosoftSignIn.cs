@@ -16,11 +16,13 @@ public sealed class MicrosoftSignIn
 
     private readonly ILogger<MicrosoftSignIn> _logger;
     private readonly Func<string, string?> _getEnv;
+    private readonly Lazy<IPublicClientApplication> _app;
 
     public MicrosoftSignIn(ILogger<MicrosoftSignIn> logger, Func<string, string?> getEnv)
     {
         _logger = logger;
         _getEnv = getEnv;
+        _app = new Lazy<IPublicClientApplication>(() => BuildApp(getEnv, logger));
     }
 
     public static IReadOnlyList<string> CheckEnvironment(Func<string, string?> getEnv)
@@ -43,6 +45,7 @@ public sealed class MicrosoftSignIn
 
     public async Task SignInAsync(bool deviceCode, CancellationToken ct)
     {
+        using var runLock = RunLock.AcquireForSignIn(EnvironmentPaths.DataDir(_getEnv));
         var app = BuildApp(_getEnv, _logger);
         var cachedBefore = (await app.GetAccountsAsync()).ToList();
         AuthenticationResult result;
@@ -91,8 +94,17 @@ public sealed class MicrosoftSignIn
     }
 
     public IAuthenticationProvider CreateAuthProvider() =>
-        new BaseBearerTokenAuthenticationProvider(
-            new MsalAccessTokenProvider(new Lazy<IPublicClientApplication>(() => BuildApp(_getEnv, _logger)), Scopes));
+        new BaseBearerTokenAuthenticationProvider(new MsalAccessTokenProvider(_app, Scopes));
+
+    public async Task<string> ReadAccountIdAsync()
+    {
+        var account = await CachedAccountAsync(_app.Value);
+        return account.HomeAccountId.Identifier;
+    }
+
+    private static async Task<IAccount> CachedAccountAsync(IClientApplicationBase app) =>
+        (await app.GetAccountsAsync()).FirstOrDefault()
+        ?? throw new DeclineConfigurationException($"No cached sign-in. Run: {Constants.CommandSignIn}");
 
     public static string ResolveTenant(Func<string, string?> getEnv)
     {
@@ -133,8 +145,7 @@ public sealed class MicrosoftSignIn
                 return string.Empty;
             }
             var app = lazyApp.Value;
-            var account = (await app.GetAccountsAsync()).FirstOrDefault()
-                ?? throw new DeclineConfigurationException($"No cached sign-in. Run: {Constants.CommandSignIn}");
+            var account = await CachedAccountAsync(app);
             try
             {
                 var result = await app.AcquireTokenSilent(scopes, account).ExecuteAsync(cancellationToken);

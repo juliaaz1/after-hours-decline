@@ -77,7 +77,7 @@ public sealed class DeclineRunner(
         }
 
         var hours = mailboxHours.Hours;
-        var handleCreatedAfter = HandleCreatedAfter(dryRun, mailboxHours.ServerTime ?? now);
+        var handleCreatedAfter = await HandleCreatedAfterAsync(dryRun, mailboxHours.ServerTime ?? now, ct);
 
         var hoursText = DescribeHours(hours);
         _logger.LogInformation(Constants.WorkingHoursPrefix + "{WorkingHours}", hoursText);
@@ -177,13 +177,33 @@ public sealed class DeclineRunner(
         }
     }
 
-    private Instant HandleCreatedAfter(bool dryRun, Instant firstRunTime)
+    private async Task<Instant> HandleCreatedAfterAsync(bool dryRun, Instant firstRunTime, CancellationToken ct)
     {
         if (settings.HandleExistingInvites)
         {
             return Instant.MinValue;
         }
-        return dryRun ? marker.Read() ?? firstRunTime : marker.GetOrCreate(firstRunTime);
+        var accountId = await mailbox.ReadAccountIdAsync(ct);
+        var saved = marker.Read();
+        var otherAccount = saved is not null && saved.AccountId != accountId;
+        if (dryRun)
+        {
+            if (otherAccount)
+            {
+                _logger.LogInformation(
+                    "The saved first-run time is for another account or has no account. "
+                    + "The first-run time is reset on the next real run, so this dry run holds every invite created before now");
+                return firstRunTime;
+            }
+            return saved?.Time ?? firstRunTime;
+        }
+        var handleAfter = marker.GetOrCreate(firstRunTime, accountId);
+        if (otherAccount)
+        {
+            _logger.LogInformation(
+                "The saved first-run time was for another account or had no account, so the first-run time was reset to now");
+        }
+        return handleAfter;
     }
 
     private async Task<RunResult> RespondAllAsync(

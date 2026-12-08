@@ -107,7 +107,7 @@ catch (Exception ex)
 IRunner CreateRunner(DeclineSettings settings, MicrosoftSignIn signIn, string dataDir)
 {
     var client = new GraphServiceClient(signIn.CreateAuthProvider());
-    var mailbox = new GraphMailbox(client, loggerFactory.CreateLogger<GraphMailbox>());
+    var mailbox = new GraphMailbox(client, signIn.ReadAccountIdAsync, loggerFactory.CreateLogger<GraphMailbox>());
     return new DeclineRunner(
         mailbox,
         new InviteDecider(settings),

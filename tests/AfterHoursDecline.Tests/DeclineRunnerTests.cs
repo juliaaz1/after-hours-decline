@@ -12,6 +12,7 @@ namespace AfterHoursDecline.Tests;
 public sealed class DeclineRunnerTests : IDisposable
 {
     private const string Message = "Outside my working hours.";
+    private const string Account = "uid1.utid";
 
     private static readonly DateTimeZone Pacific = DateTimeZoneProviders.Tzdb["America/Los_Angeles"];
     private static readonly Instant Now = Local(12, 7, 9, 0);
@@ -104,7 +105,7 @@ public sealed class DeclineRunnerTests : IDisposable
     private void WriteMarker(Instant at)
     {
         Directory.CreateDirectory(_dataDir);
-        File.WriteAllText(MarkerPath, at.ToString());
+        File.WriteAllText(MarkerPath, $"{at} {Account}");
     }
 
     private void AssertNoPrivateText(string text)
@@ -495,7 +496,7 @@ public sealed class DeclineRunnerTests : IDisposable
 
         Assert.Equal(new RunResult(0, 0, 0, false), result);
         Assert.Empty(_mailbox.Responses);
-        Assert.Equal(Now, new FirstRunMarker(_dataDir).Read());
+        Assert.Equal(new FirstRun(Now, Account), new FirstRunMarker(_dataDir).Read());
     }
 
     [Fact]
@@ -505,7 +506,7 @@ public sealed class DeclineRunnerTests : IDisposable
 
         await Runner().RunOnceAsync(false, CancellationToken.None);
 
-        Assert.Equal(Now + Duration.FromMinutes(3), new FirstRunMarker(_dataDir).Read());
+        Assert.Equal(new FirstRun(Now + Duration.FromMinutes(3), Account), new FirstRunMarker(_dataDir).Read());
     }
 
     [Fact]
@@ -554,7 +555,54 @@ public sealed class DeclineRunnerTests : IDisposable
         await Runner().RunOnceAsync(false, CancellationToken.None);
 
         Assert.Equal("evt-evening-91bc", Assert.Single(_mailbox.Responses).EventId);
-        Assert.Equal(MarkerTime, new FirstRunMarker(_dataDir).Read());
+        Assert.Equal(new FirstRun(MarkerTime, Account), new FirstRunMarker(_dataDir).Read());
+        Assert.DoesNotContain(_logger.Entries, e => e.Message.Contains("first-run time"));
+    }
+
+    [Theory]
+    [InlineData("2026-12-01T00:00:00Z uid2.utid")]
+    [InlineData("2026-12-01T00:00:00Z")]
+    public async Task RealRun_MarkerForAnotherAccountOrWithoutAnAccount_RecordsANewFirstRunTime(string saved)
+    {
+        Directory.CreateDirectory(_dataDir);
+        File.WriteAllText(MarkerPath, saved);
+        _mailbox.Invites.AddRange([Weekend(CreatedAfterMarker), Evening(Now + Duration.FromMinutes(1))]);
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 0, 0, false), result);
+        Assert.Equal("evt-evening-91bc", Assert.Single(_mailbox.Responses).EventId);
+        Assert.Equal(new FirstRun(Now, Account), new FirstRunMarker(_dataDir).Read());
+        Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Information && e.Message.Contains("first-run time was reset"));
+    }
+
+    [Theory]
+    [InlineData("2026-12-01T00:00:00Z uid2.utid")]
+    [InlineData("2026-12-01T00:00:00Z")]
+    public async Task DryRun_MarkerForAnotherAccountOrWithoutAnAccount_HoldsOlderInvitesAndKeepsTheFile(string saved)
+    {
+        Directory.CreateDirectory(_dataDir);
+        File.WriteAllText(MarkerPath, saved);
+        _mailbox.Invites.AddRange([Weekend(CreatedAfterMarker), Evening(Now + Duration.FromMinutes(1))]);
+
+        var result = await Runner().RunOnceAsync(true, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 0, 0, false), result);
+        Assert.Equal(["decline 2026-12-09 18:00", "held decline 2026-12-12 07:30"], AnswerLines());
+        Assert.Equal(saved, File.ReadAllText(MarkerPath));
+        Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Information && e.Message.Contains("first-run time is reset"));
+    }
+
+    [Fact]
+    public async Task DryRun_MarkerForTheSameAccount_UsesItAndSaysNothingAboutAReset()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([Weekend(CreatedBeforeMarker), Evening(CreatedAfterMarker)]);
+
+        await Runner().RunOnceAsync(true, CancellationToken.None);
+
+        Assert.Equal(["decline 2026-12-09 18:00", "held decline 2026-12-12 07:30"], AnswerLines());
+        Assert.DoesNotContain(_logger.Entries, e => e.Message.Contains("first-run time"));
     }
 
     [Fact]

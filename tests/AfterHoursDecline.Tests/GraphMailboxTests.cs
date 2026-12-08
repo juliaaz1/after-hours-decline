@@ -31,8 +31,10 @@ public sealed class GraphMailboxTests
                 : Fixture("graph-invites-page1.json"))));
         var client = new GraphServiceClient(new HttpClient(handler), new AnonymousAuthenticationProvider());
         var logger = new CapturingLogger<GraphMailbox>();
-        return new MailboxUnderTest(new GraphMailbox(client, logger), handler, logger);
+        return new MailboxUnderTest(new GraphMailbox(client, () => Task.FromResult(AccountId), logger), handler, logger);
     }
+
+    private const string AccountId = "uid1.utid";
 
     private static Dictionary<string, JsonElement> BodyProperties(JsonDocument json) =>
         json.RootElement.EnumerateObject().ToDictionary(p => p.Name.ToLowerInvariant(), p => p.Value.Clone());
@@ -46,6 +48,15 @@ public sealed class GraphMailboxTests
         {
             Assert.DoesNotContain(value, text);
         }
+    }
+
+    [Fact]
+    public async Task ReadAccountId_ReturnsTheSignedInAccountWithoutCallingGraph()
+    {
+        var (mailbox, handler, _) = Create();
+
+        Assert.Equal(AccountId, await mailbox.ReadAccountIdAsync(CancellationToken.None));
+        Assert.Empty(handler.Requests);
     }
 
     [Fact]
@@ -322,6 +333,7 @@ public sealed class GraphMailboxTests
             new GraphServiceClient(
                 GraphClientFactory.Create(finalHandler: handler),
                 new AnonymousAuthenticationProvider()),
+            () => Task.FromResult(AccountId),
             new CapturingLogger<GraphMailbox>());
 
     [Fact]

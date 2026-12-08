@@ -28,12 +28,20 @@ public sealed class GraphMailbox : IMailbox
     };
 
     private readonly GraphServiceClient _client;
+    private readonly Func<Task<string>> _readAccountId;
     private readonly ILogger<GraphMailbox> _logger;
 
-    public GraphMailbox(GraphServiceClient client, ILogger<GraphMailbox> logger)
+    public GraphMailbox(GraphServiceClient client, Func<Task<string>> readAccountId, ILogger<GraphMailbox> logger)
     {
         _client = client;
+        _readAccountId = readAccountId;
         _logger = logger;
+    }
+
+    public Task<string> ReadAccountIdAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return _readAccountId();
     }
 
     public async Task<PendingInvites> ReadPendingInvitesAsync(Instant from, Instant to, CancellationToken ct)

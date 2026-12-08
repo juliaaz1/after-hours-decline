@@ -33,6 +33,26 @@ public sealed class RunLockTests : IDisposable
         Assert.Contains(Constants.DataDirEnv, ex.Message);
     }
 
+    [Fact]
+    public void AcquireForSignIn_WhileARunHoldsIt_TellsTheOwnerToStopTheService()
+    {
+        using var first = RunLock.Acquire(_dataDir);
+
+        var ex = Assert.Throws<DeclineConfigurationException>(() => RunLock.AcquireForSignIn(_dataDir));
+        Assert.Contains("already running", ex.Message);
+        Assert.Contains("Stop the service first", ex.Message);
+        Assert.Contains(Constants.CommandSignIn, ex.Message);
+    }
+
+    [Fact]
+    public void Acquire_WhileASignInHoldsIt_ThrowsOwnerFacingError()
+    {
+        using var signIn = RunLock.AcquireForSignIn(_dataDir);
+
+        var ex = Assert.Throws<DeclineConfigurationException>(() => RunLock.Acquire(_dataDir));
+        Assert.Contains("already running", ex.Message);
+    }
+
     [UnixFact]
     [UnsupportedOSPlatform("windows")]
     public void Acquire_OnUnix_KeepsFolderAndLockFilePrivate()

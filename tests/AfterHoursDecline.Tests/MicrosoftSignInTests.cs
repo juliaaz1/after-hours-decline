@@ -123,6 +123,38 @@ public sealed class MicrosoftSignInTests : IDisposable
         """;
 
     [Fact]
+    public async Task SignIn_WhileARunHoldsTheLock_FailsBeforeSigningIn()
+    {
+        using var held = RunLock.Acquire(_dataDir);
+        var signIn = new MicrosoftSignIn(
+            NullLogger<MicrosoftSignIn>.Instance, name => name == Constants.DataDirEnv ? _dataDir : null);
+
+        var ex = await Assert.ThrowsAsync<DeclineConfigurationException>(() =>
+            signIn.SignInAsync(false, CancellationToken.None));
+
+        Assert.Contains("already running", ex.Message);
+        Assert.Contains("Stop the service", ex.Message);
+        Assert.False(File.Exists(Path.Combine(_dataDir, "tokens-owner.bin")));
+    }
+
+    [Fact]
+    public async Task ReadAccountId_NoCachedSignIn_ThrowsOwnerFacingError()
+    {
+        var key = Convert.ToBase64String(new byte[32]);
+        var signIn = new MicrosoftSignIn(NullLogger<MicrosoftSignIn>.Instance, name => name switch
+        {
+            "AHD_MS_CLIENT_ID" => ClientId,
+            "AHD_ENCRYPTION_KEY" => key,
+            "AHD_DATA_DIR" => _dataDir,
+            _ => null
+        });
+
+        var ex = await Assert.ThrowsAsync<DeclineConfigurationException>(signIn.ReadAccountIdAsync);
+
+        Assert.Contains("No cached sign-in", ex.Message);
+    }
+
+    [Fact]
     public async Task AuthProvider_OnlyGivesTokensForGraphOverHttps()
     {
         var signIn = new MicrosoftSignIn(NullLogger<MicrosoftSignIn>.Instance, _ => null);

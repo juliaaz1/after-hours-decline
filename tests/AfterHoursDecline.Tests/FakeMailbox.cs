@@ -47,6 +47,10 @@ public sealed class FakeMailbox(WorkingHours hours) : IMailbox
 
     public Action<string> AfterRespond { get; set; } = _ => { };
 
+    public string AccountId { get; set; } = "uid1.utid";
+
+    public Task<string> ReadAccountIdAsync(CancellationToken ct) => Task.FromResult(AccountId);
+
     public Task<PendingInvites> ReadPendingInvitesAsync(Instant from, Instant to, CancellationToken ct)
     {
         Reads.Add(new ReadRange(from, to));

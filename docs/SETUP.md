@@ -133,7 +133,7 @@ Exit codes:
 | Code | When |
 |---|---|
 | 0 | The command finished. `run` and `sign-in` also return 0 when stopped with Ctrl+C or SIGTERM. No command or `--help` prints the usage and returns 0. |
-| 1 | The command failed: an unknown command or an extra argument, a `once` or `dry-run` run that answered nothing because of a problem (see [If it stops](#if-it-stops)), an answer that failed during `once`, a failed sign-in, another copy of `run` or `once` already running with the same data folder, a `first-run.txt` that can't be read, or any other error. `once` and `dry-run` also return 1 when stopped with Ctrl+C or SIGTERM. |
+| 1 | The command failed: an unknown command or an extra argument, a `once` or `dry-run` run that answered nothing because of a problem (see [If it stops](#if-it-stops)), an answer that failed during `once`, a failed sign-in, another copy of `run` or `once` already running with the same data folder, `sign-in` while `run` or `once` is running with the same data folder, a `first-run.txt` that can't be read, or any other error. `once` and `dry-run` also return 1 when stopped with Ctrl+C or SIGTERM. |
 | 2 | A settings problem found before the command starts: `AHD_MS_CLIENT_ID` or `AHD_ENCRYPTION_KEY` is missing or invalid, for every command including `sign-in`. For `run`, `once` and `dry-run`, also a settings file that can't be read or has an error. The message says which. |
 
 `sign-in` doesn't read the settings file. While `run` is running, a failed or skipped run doesn't end the program. It logs the problem and tries again at the next poll.
@@ -166,7 +166,9 @@ If sign-in fails, the log line `Command failed:` names the error. For a Microsof
 
 If the sign-in expires, the service logs `The sign-in has expired. Run: sign-in`. Without a saved sign-in, it logs `No cached sign-in. Run: sign-in`. If `tokens-owner.bin` can't be decrypted with `AHD_ENCRYPTION_KEY`, for example after the key changed, the service logs a warning and treats the sign-in as missing. Run `sign-in` again in each case.
 
-To switch to a different account, run `sign-in` again and sign in with the other account. The new account replaces the old one in `tokens-owner.bin`. Answers already sent from the old account stay. `sign-in` also deletes `first-run.txt` when the account changed or there was no saved sign-in, so the new account starts like a first run and invites it already has are left alone. It then prints `The first-run time was reset because the account changed or there was no saved sign-in.` If you copy a `tokens-owner.bin` for a different account into the data folder instead, delete `first-run.txt` yourself.
+To switch to a different account, stop the service, run `sign-in` again and sign in with the other account. The new account replaces the old one in `tokens-owner.bin`. Answers already sent from the old account stay. `sign-in` also deletes `first-run.txt` when the account changed or there was no saved sign-in, so the new account starts like a first run and invites it already has are left alone. It then prints `The first-run time was reset because the account changed or there was no saved sign-in.` If you copy a `tokens-owner.bin` for a different account into the data folder instead, the next real run finds that `first-run.txt` belongs to another account and records a new first-run time. See [First run](#first-run).
+
+`sign-in` takes the lock file `run.lock` while it runs. If `run` or `once` is running with the same data folder, `sign-in` logs that another copy is already running and exits with code 1. Stop the service first, then run `sign-in` again.
 
 ## How it behaves
 
@@ -174,11 +176,13 @@ To switch to a different account, run `sign-in` again and sign in with the other
 
 By default only invites created after the first real run are handled. The first `once` or `run` saves the time, in UTC, in `first-run.txt` in the data folder, and older invites are left alone. It saves the time from Microsoft's reply when it reads your working hours, or the computer clock when the reply has no time. A first real run that can't read your working hours, or finds the computer clock off (see [Clock check](#clock-check)), doesn't save the time. The next run tries again.
 
+`first-run.txt` also holds the ID of the signed-in account. Each real run compares it with the account it is signed in with. When the file is for another account, or has no account because an older version wrote it, the run deletes it, records a new first-run time and logs `The saved first-run time was for another account or had no account, so the first-run time was reset to now`. Invites created before that new time are left alone. `dry-run` doesn't change the file. In that case it holds every invite created before now and logs that the first-run time is reset on the next real run.
+
 `dry-run` doesn't start that clock. Before the first real run, it lists the invites you already have that would be answered if they were handled, marked `held`, such as `held decline 2026-03-14 10:00`, `held decline 2026-03-14 all day` or `held decline series 2026-03-16 07:00`. Times are in your Outlook working-hours time zone. Check them against your working hours. A real run never answers held invites, and they don't count toward the response cap. After the first real run, `held` lines show invites created before it.
 
 Set `handleExistingInvites: true` to handle older invites too. In that mode the service doesn't write the marker.
 
-If `first-run.txt` can't be read, delete it. The next real run records a new time. Signing in with a different account also resets it. See [Where to sign in](#where-to-sign-in).
+If `first-run.txt` can't be read, delete it. The next real run records a new time. Signing in with a different account also resets it, and so does a real run with an account other than the one in the file. See [Where to sign in](#where-to-sign-in).
 
 ### The response cap
 
@@ -300,8 +304,8 @@ What it reads:
 What it stores on disk, all in the data folder:
 
 - `tokens-owner.bin`: the sign-in, encrypted with AES-256-GCM using `AHD_ENCRYPTION_KEY`.
-- `first-run.txt`: the time of the first real run, in UTC.
-- `run.lock`: an empty file that `run` and `once` hold open while they run.
+- `first-run.txt`: the time of the first real run, in UTC, and the ID of the signed-in account.
+- `run.lock`: an empty file that `run`, `once` and `sign-in` hold open while they run.
 - Short-lived temporary files ending in `.tmp`. The service writes `tokens-owner.bin` and `first-run.txt` to a temporary file first, flushes it to disk and then moves it into place.
 
 On macOS and Linux, the data folder gets mode 0700 and the files get mode 0600. The service sets these modes when it creates them. It also sets them on an existing data folder when `run` or `once` starts, and on existing files when it opens them, if your user owns them. On Windows, the files get the permissions of the folder they are in. The service keeps no event data, cache or log file on disk.
@@ -347,7 +351,7 @@ Or compute the file's SHA-256 and compare it with the file's line in `SHA256SUMS
 
 It needs any always-on machine: a home server, a small cloud container or your own PC.
 
-Only one copy of `run` or `once` runs at a time for each data folder. While one is running, it holds the lock file `run.lock` in the data folder. A second `run` or `once` with the same data folder logs that another copy is already running and exits with code 1. `dry-run` doesn't take the lock, so you can preview while the service is running.
+Only one copy of `run` or `once` runs at a time for each data folder. While one is running, it holds the lock file `run.lock` in the data folder. A second `run` or `once` with the same data folder logs that another copy is already running and exits with code 1. `sign-in` takes the lock too, so stop the service before you sign in again. `dry-run` doesn't take the lock, so you can preview while the service is running.
 
 ### Single executable
 
@@ -462,7 +466,7 @@ In PowerShell, end lines with a backtick instead of `\`.
 
 Pass the key with `--env-file`. A key typed after `-e` stays in your shell history. Anyone who can run `docker inspect` on the container can read its variables.
 
-The `/data` volume holds your `settings.yaml` and the files the service writes: `tokens-owner.bin`, `first-run.txt` and `run.lock`. Sign in on a machine with a browser, then copy `tokens-owner.bin` into that folder. Or sign in with a device code in a container: `docker run --rm -it -v /path/to/data:/data --env-file /path/to/after-hours-decline.env after-hours-decline sign-in --device-code`.
+The `/data` volume holds your `settings.yaml` and the files the service writes: `tokens-owner.bin`, `first-run.txt` and `run.lock`. Sign in on a machine with a browser, then copy `tokens-owner.bin` into that folder. Or stop the service container and sign in with a device code in a container: `docker run --rm -it -v /path/to/data:/data --env-file /path/to/after-hours-decline.env after-hours-decline sign-in --device-code`.
 
 On Linux, the data folder you mount must be writable by the container user (`$APP_UID`, usually 1654), for example `chown 1654 /path/to/data`.
 
