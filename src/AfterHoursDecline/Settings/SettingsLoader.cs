@@ -27,7 +27,7 @@ public static class SettingsLoader
         var errors = new List<string>();
         try
         {
-            var deserializer = new DeserializerBuilder()
+            var deserializer = new StaticDeserializerBuilder(new SettingsYamlContext())
                 .WithNamingConvention(CamelCaseNamingConvention.Instance)
                 .WithDuplicateKeyChecking()
                 .WithTypeInspector(inner => new SettingNameInspector(inner))
@@ -240,7 +240,7 @@ public static class SettingsLoader
         public object? Parse(string value, Type type) => inner.Parse(value, type);
     }
 
-    private sealed class SettingsDto
+    internal sealed class SettingsDto
     {
         public int? HorizonDays { get; set; }
         public int? PollMinutes { get; set; }
@@ -252,7 +252,7 @@ public static class SettingsLoader
         public AllowDto? Allow { get; set; }
     }
 
-    private sealed class AllowDto
+    internal sealed class AllowDto
     {
         public List<string>? Organizers { get; set; }
         public List<string>? Domains { get; set; }
