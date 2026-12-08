@@ -39,8 +39,12 @@ public sealed class EncryptedFileStore(string path, byte[] key)
         return plain;
     }
 
-    internal static FileStream OpenForRead(string path) =>
-        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+    internal static FileStream OpenForRead(string path)
+    {
+        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        PrivateFiles.MakePrivate(stream);
+        return stream;
+    }
 
     public void Write(byte[] data)
     {

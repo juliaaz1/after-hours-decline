@@ -7,10 +7,15 @@ public static class PrivateFiles
         if (OperatingSystem.IsWindows())
         {
             Directory.CreateDirectory(directory);
+            return;
         }
-        else
+        Directory.CreateDirectory(directory, Constants.PrivateFolderMode);
+        try
         {
-            Directory.CreateDirectory(directory, Constants.PrivateFolderMode);
+            File.SetUnixFileMode(directory, Constants.PrivateFolderMode);
+        }
+        catch (UnauthorizedAccessException)
+        {
         }
     }
 
@@ -21,7 +26,39 @@ public static class PrivateFiles
         {
             options.UnixCreateMode = Constants.PrivateFileMode;
         }
-        return new FileStream(path, options);
+        var stream = new FileStream(path, options);
+        MakePrivate(stream);
+        return stream;
+    }
+
+    public static void MakePrivate(FileStream stream)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        try
+        {
+            File.SetUnixFileMode(stream.SafeFileHandle, Constants.PrivateFileMode);
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    public static void MakePrivate(string path)
+    {
+        if (OperatingSystem.IsWindows() || !File.Exists(path))
+        {
+            return;
+        }
+        try
+        {
+            File.SetUnixFileMode(path, Constants.PrivateFileMode);
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     public static void WriteThenMove(string path, ReadOnlySpan<byte> data, Action<string> move)

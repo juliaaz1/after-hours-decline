@@ -15,6 +15,7 @@ public sealed class FirstRunMarker(string dataDir)
         {
             return null;
         }
+        PrivateFiles.MakePrivate(_path);
         var result = InstantPattern.ExtendedIso.Parse(File.ReadAllText(_path).Trim());
         if (!result.Success)
         {

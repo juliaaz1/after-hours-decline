@@ -76,6 +76,19 @@ public sealed class FirstRunMarkerTests : IDisposable
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(MarkerPath));
     }
 
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void Read_OnUnix_MakesAnExistingMarkerPrivate()
+    {
+        Directory.CreateDirectory(_dataDir);
+        File.WriteAllText(MarkerPath, "2026-11-01T08:00:00Z");
+        File.SetUnixFileMode(MarkerPath, (UnixFileMode)0b110_100_100);
+
+        new FirstRunMarker(_dataDir).Read();
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(MarkerPath));
+    }
+
     [Fact]
     public void GetOrCreate_SecondCallLater_ReturnsFirstTime()
     {

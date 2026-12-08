@@ -99,6 +99,19 @@ public sealed class EncryptedFileStoreTests : IDisposable
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(FilePath));
     }
 
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void Read_OnUnix_MakesAnExistingFilePrivate()
+    {
+        var key = NewKey();
+        new EncryptedFileStore(FilePath, key).Write([1, 2, 3]);
+        File.SetUnixFileMode(FilePath, (UnixFileMode)0b110_100_100);
+
+        new EncryptedFileStore(FilePath, key).Read();
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(FilePath));
+    }
+
     [Fact]
     public void Write_WhileAnotherWriterHoldsItsTempFile_ReplacesTheFileWithoutTouchingTheOtherTemp()
     {

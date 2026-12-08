@@ -43,6 +43,22 @@ public sealed class RunLockTests : IDisposable
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(Path.Combine(_dataDir, "run.lock")));
     }
 
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void Acquire_OnUnix_MakesAnExistingFolderAndLockFilePrivate()
+    {
+        var lockPath = Path.Combine(_dataDir, "run.lock");
+        Directory.CreateDirectory(_dataDir);
+        File.WriteAllText(lockPath, string.Empty);
+        File.SetUnixFileMode(_dataDir, (UnixFileMode)0b111_101_101);
+        File.SetUnixFileMode(lockPath, (UnixFileMode)0b110_100_100);
+
+        using var runLock = RunLock.Acquire(_dataDir);
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(_dataDir));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(lockPath));
+    }
+
     [Fact]
     public void Acquire_AfterTheFirstIsReleased_Succeeds()
     {

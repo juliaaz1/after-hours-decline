@@ -304,7 +304,7 @@ What it stores on disk, all in the data folder:
 - `run.lock`: an empty file that `run` and `once` hold open while they run.
 - Short-lived temporary files ending in `.tmp`. The service writes `tokens-owner.bin` and `first-run.txt` to a temporary file first, flushes it to disk and then moves it into place.
 
-On macOS and Linux, the service creates the data folder with mode 0700 and the files with mode 0600. A data folder that already exists keeps its mode. On Windows, the files get the permissions of the folder they are in. The service keeps no event data, cache or log file on disk.
+On macOS and Linux, the data folder gets mode 0700 and the files get mode 0600. The service sets these modes when it creates them. It also sets them on an existing data folder when `run` or `once` starts, and on existing files when it opens them, if your user owns them. On Windows, the files get the permissions of the folder they are in. The service keeps no event data, cache or log file on disk.
 
 The encryption protects copies of the data folder, such as a backup. It doesn't protect the sign-in from other programs that run as the same user, because they can read `AHD_ENCRYPTION_KEY` and the data folder too.
 
