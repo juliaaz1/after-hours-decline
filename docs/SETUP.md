@@ -8,6 +8,8 @@ Example: your working hours are Monday to Friday, 9:00 to 17:00. Someone invites
 
 Example: your hours end at 17:00 and an invite runs from 16:30 to 17:30. By default the service leaves it alone. Set `partlyOutside` to `tentative` or `decline` to answer it.
 
+Example: a weekly meeting is at 7:00 every Tuesday, before your hours start. Every meeting in the series is outside your hours, so the organizer gets one decline for the whole series. See [Recurring series](#recurring-series).
+
 ## Setup
 
 1. Get the program. Download the file for your system from the [Releases page](https://github.com/juliaaz1/after-hours-decline/releases) and unpack it: `win-x64` for Windows, `osx-arm64` for a Mac with Apple silicon, `linux-x64` for Linux. You get a folder named `after-hours-decline` with the program (`after-hours-decline.exe` on Windows, `after-hours-decline` on macOS and Linux), `settings.example.yaml` and the licence. Nothing else needs to be installed. There is no download for a Mac with an Intel processor. Build the program from source for it with `-r osx-x64`.
@@ -170,9 +172,9 @@ To switch to a different account, run `sign-in` again and sign in with the other
 
 ### First run
 
-By default only invites created after the first real run are handled. The first `once` or `run` saves the time in `first-run.txt` in the data folder, and older invites are left alone.
+By default only invites created after the first real run are handled. The first `once` or `run` saves the time, in UTC, in `first-run.txt` in the data folder, and older invites are left alone. A first real run that can't read your working hours, or finds the computer clock off (see [Clock check](#clock-check)), doesn't save the time. The next run tries again.
 
-`dry-run` doesn't start that clock. Before the first real run, it lists the invites you already have that would be answered if they were handled, marked `held`, such as `held decline 2026-03-14 10:00` or `held decline 2026-03-14 all day`. Times are in your Outlook working-hours time zone. Check them against your working hours. A real run never answers held invites, and they don't count toward the response cap. After the first real run, `held` lines show invites created before it.
+`dry-run` doesn't start that clock. Before the first real run, it lists the invites you already have that would be answered if they were handled, marked `held`, such as `held decline 2026-03-14 10:00`, `held decline 2026-03-14 all day` or `held decline series 2026-03-16 07:00`. Times are in your Outlook working-hours time zone. Check them against your working hours. A real run never answers held invites, and they don't count toward the response cap. After the first real run, `held` lines show invites created before it.
 
 Set `handleExistingInvites: true` to handle older invites too. In that mode the service doesn't write the marker.
 
@@ -180,29 +182,71 @@ If `first-run.txt` can't be read, delete it. The next real run records a new tim
 
 ### The response cap
 
-`maxResponsesPerRun` (default 20) limits how many invites a single run can answer, so one run can't send a large burst of answers. It doesn't check that your working hours are right. The `dry-run` check in [Setup](#setup) step 4 does that. If one run would answer more invites than the cap, it answers none, logs how many it would have answered and exits with code 1 for `once` and `dry-run`. `dry-run` still prints the list. In `run` it tries again on the next poll.
+`maxResponsesPerRun` (default 20) limits how many answers a single run can send, so one run can't send a large burst of answers. A recurring series counts as one answer, whether it gets one answer for the whole series or one for each meeting. The cap doesn't check that your working hours are right. The `dry-run` check in [Setup](#setup) step 4 does that. If one run would send more answers than the cap, it answers none, logs how many it would have answered and exits with code 1 for `once` and `dry-run`. `dry-run` still prints the list. In `run` it tries again on the next poll.
 
 When this happens:
 
-1. Run `after-hours-decline dry-run` and look at the `Working hours:` line and the list.
+1. Run `dry-run` and look at the `Working hours:` line and the list.
 2. If the hours or times are wrong, fix your working hours in Outlook.
 3. If the list is what you expect, raise `maxResponsesPerRun` in `settings.yaml` (up to 500), or let it answer in smaller batches by lowering `horizonDays`.
+
+### Recurring series
+
+The service looks at each meeting of a series in the next `horizonDays`. When all of these are true, the organizer gets one answer for the whole series:
+
+- every meeting of the series in that range is unanswered, not cancelled and readable,
+- every one of them gets the same answer (all decline or all tentative),
+- all of them were created before the first-run time, or all after it.
+
+The answer is the same decline or tentative and the same message as for a single invite. In all other cases, each meeting outside your hours is answered on its own, and meetings inside your hours are left for you. Either way, a series counts as one answer toward `maxResponsesPerRun`.
+
+If one meeting of a series that gets one answer is in progress, the series waits for a run after that meeting ends.
+
+> [!WARNING]
+> An answer for the whole series covers every meeting in it, including meetings after the next `horizonDays`. If the organizer is in another time zone and a daylight saving change later moves the meeting into your working hours, the series stays declined. Check series lines in `dry-run` before the first real run.
+
+`dry-run` shows a series that gets one answer as one line with the time of its next meeting, such as `decline series 2026-12-08 07:00`. A series created before the first run shows as `held decline series 2026-12-08 07:00`.
+
+### Before each answer
+
+Before it answers an invite, the service reads it again. If the invite was answered, moved, cancelled or changed to or from all-day since the run read it, the service leaves it alone and logs `An invite changed since it was read (answered, moved or cancelled), so it was left alone`. For a series, it reads the series again and leaves it alone if it was answered or cancelled.
+
+An invite that no longer exists when the service answers it is left alone too, and the log says it was gone. It doesn't count as a failure.
+
+Each run ends with a log line such as `Run finished: 3 declined, 0 tentative, 1 left alone, dry run False`. A series that gets one answer counts once.
+
+If an answer fails, the service logs a warning and tries that invite again on the next poll. `once` then exits with code 1.
+
+### Clock check
+
+Each run compares the computer clock with the time in Microsoft's reply when it reads your working hours. When they differ by more than 5 minutes, the run answers nothing and logs `The computer clock is off by <N> minutes from Microsoft's clock, so this run answered nothing.` `once` and `dry-run` exit with code 1. On a first real run, `first-run.txt` isn't created then. Set the computer clock right and run again.
+
+### The message
+
+The `message` goes with every answer the service sends, a decline and a tentative alike. Write a message that fits both, for example: "Thanks for the invite. This is outside my working hours. Could we find a time during my working day?"
+
+### The allow list
+
+- `organizers` matches the whole organizer address, ignoring case.
+- `domains` matches the whole part after the `@`, ignoring case. `example.com` doesn't match `sub.example.com`. List each subdomain separately.
+- `titleContains` matches when the meeting subject contains the text, ignoring case.
+
+Some organizers have an old Exchange address without `@`. `allow.organizers` and `allow.domains` can't match such an address. When either list is set, each run logs one warning with the number of invites to answer whose organizer has such an address. To keep those meetings, add a `titleContains` entry for them.
 
 ### What it never answers
 
 - Meetings you organized.
-- Invites you already answered.
+- Invites you already answered. The service answers only invites whose response is "not responded". An event whose response is `none`, such as a webinar you added from an `.ics` file, is never answered.
 - Invites that don't ask for a response.
 - Invites with no organizer address.
 - Cancelled invites.
-- Meetings that have already started.
+- Meetings that have already started. An all-day event counts as started at the start of its first day in your working-hours time zone.
+- All-day events that fall on a working day. An all-day event that covers several days and touches a working day is never answered, even with `partlyOutside: decline`. An all-day event whose days are all days off gets your `action`.
+- Meetings inside your working hours, and meetings partly outside them while `partlyOutside` is `ignore`.
+- Invites created before the first run, unless `handleExistingInvites` is `true`.
 - Anything on your `allow` list.
 
 If the organizer moves a meeting you had accepted, Outlook marks it unanswered again, so the service checks the new time like a new invite. The meeting keeps its original creation time, so one created before the first run stays skipped unless `handleExistingInvites` is `true`.
-
-A recurring series is answered one occurrence at a time. Occurrences inside your working hours are left for you.
-
-If an answer fails, the service logs a warning and tries that invite again on the next poll.
 
 ## For IT teams
 
