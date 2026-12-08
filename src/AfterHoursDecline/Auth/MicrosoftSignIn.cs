@@ -90,7 +90,7 @@ public sealed class MicrosoftSignIn
             .WithRedirectUri(Constants.LoopbackRedirectUri)
             .Build();
 
-        var dataDir = getEnv(Constants.DataDirEnv) ?? Constants.DefaultDataDir;
+        var dataDir = EnvironmentPaths.DataDir(getEnv);
         var path = Path.Combine(dataDir, Constants.TokenFilePrefix + Constants.AccountKey + Constants.TokenFileExtension);
         MsalCacheBinder.Bind(app.UserTokenCache, new EncryptedFileStore(path, EncryptionKeyReader.Read(getEnv)), logger);
         return app;

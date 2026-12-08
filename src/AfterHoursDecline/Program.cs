@@ -82,7 +82,7 @@ try
         return Constants.ExitSettings;
     }
 
-    var dataDir = Environment.GetEnvironmentVariable(Constants.DataDirEnv) ?? Constants.DefaultDataDir;
+    var dataDir = EnvironmentPaths.DataDir(Environment.GetEnvironmentVariable);
     using var runLock = command == Constants.CommandDryRun ? null : RunLock.Acquire(dataDir);
     var runner = CreateRunner(settings, microsoft, dataDir);
 
@@ -122,7 +122,7 @@ DeclineSettings? LoadSettings()
 {
     try
     {
-        var settingsPath = Environment.GetEnvironmentVariable(Constants.SettingsPathEnv) ?? Constants.DefaultSettingsPath;
+        var settingsPath = EnvironmentPaths.SettingsPath(Environment.GetEnvironmentVariable);
         return SettingsLoader.Load(settingsPath);
     }
     catch (SettingsException ex)

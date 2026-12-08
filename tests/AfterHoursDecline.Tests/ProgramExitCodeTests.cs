@@ -184,4 +184,22 @@ public sealed class ProgramExitCodeTests : IDisposable
         Assert.Equal(string.Empty, result.Stdout.Trim());
         Assert.False(File.Exists(Path.Combine(DataDir, Constants.FirstRunFileName)));
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task BlankDataDirAndSettings_UseTheDefaults(string blank)
+    {
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "settings.example.yaml"), Path.Combine(_workDir, "settings.yaml"));
+        var environment = ValidEnvironment();
+        environment[Constants.SettingsPathEnv] = blank;
+        environment[Constants.DataDirEnv] = blank;
+
+        var result = await RunAppAsync(environment, Constants.CommandOnce);
+
+        Assert.DoesNotContain(nameof(ArgumentException), result.Stderr);
+        Assert.Contains("Reading working hours", result.Stderr);
+        Assert.Contains(Constants.CommandSignIn, result.Stderr);
+        Assert.True(File.Exists(Path.Combine(_workDir, "data", Constants.RunLockFileName)));
+    }
 }
