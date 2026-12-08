@@ -273,6 +273,36 @@ public sealed class DeclineRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task RunOnce_InviteChangedBeforeAnswering_IsLeftAlone()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([Weekend(), Evening()]);
+        _mailbox.RespondOutcome = id => id == "evt-evening-91bc" ? ResponseOutcome.Changed : ResponseOutcome.Sent;
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 0, 0, false, 1), result);
+        Assert.Equal("evt-weekend-7f3a", Assert.Single(_mailbox.Responses).EventId);
+        Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Information && e.Message.Contains("changed since"));
+        Assert.DoesNotContain(_logger.Entries, e => e.Level >= LogLevel.Warning);
+        AssertNoPrivateText(_logger.AllText());
+    }
+
+    [Fact]
+    public async Task RunOnce_SeriesChangedBeforeAnswering_IsLeftAlone()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange(WeeklyEveningSync());
+        _mailbox.RespondOutcome = _ => ResponseOutcome.Changed;
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(0, 0, 0, false, 1), result);
+        Assert.Equal(["evt-sync-master"], _mailbox.SeriesAnswered);
+        Assert.Empty(_mailbox.Responses);
+    }
+
+    [Fact]
     public async Task DryRun_PrintsLocalTimesAndSendsNothing()
     {
         WriteMarker(MarkerTime);
@@ -685,6 +715,7 @@ public sealed class DeclineRunnerTests : IDisposable
 
         Assert.True(standup.Count > 20);
         Assert.Equal(new RunResult(3, 0, 0, false), result);
+        Assert.Equal(["evt-standup-master"], _mailbox.SeriesAnswered);
         Assert.Equal(
             [
                 new SentResponse("evt-weekend-7f3a", Decision.Decline, Message),

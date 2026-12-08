@@ -19,6 +19,8 @@ public sealed class FakeMailbox(WorkingHours hours) : IMailbox
 
     public List<ReadRange> Reads { get; } = [];
 
+    public List<string> SeriesAnswered { get; } = [];
+
     public int HoursReads { get; private set; }
 
     public Exception? HoursError { get; set; }
@@ -51,7 +53,17 @@ public sealed class FakeMailbox(WorkingHours hours) : IMailbox
         return Task.FromResult(hours);
     }
 
-    public Task<ResponseOutcome> RespondAsync(string eventId, Decision decision, string? message, CancellationToken ct)
+    public Task<ResponseOutcome> RespondAsync(Invite invite, Decision decision, string? message, CancellationToken ct) =>
+        Answer(invite.EventId, decision, message);
+
+    public Task<ResponseOutcome> RespondToSeriesAsync(
+        string seriesMasterId, Decision decision, string? message, CancellationToken ct)
+    {
+        SeriesAnswered.Add(seriesMasterId);
+        return Answer(seriesMasterId, decision, message);
+    }
+
+    private Task<ResponseOutcome> Answer(string eventId, Decision decision, string? message)
     {
         var error = RespondError(eventId);
         if (error is not null)

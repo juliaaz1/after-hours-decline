@@ -158,12 +158,20 @@ public sealed class DeclineRunner(
             ct.ThrowIfCancellationRequested();
             try
             {
-                var outcome = await mailbox.RespondAsync(a.EventId, a.Decision, settings.Message, ct);
+                var outcome = a.IsSeries
+                    ? await mailbox.RespondToSeriesAsync(a.EventId, a.Decision, settings.Message, ct)
+                    : await mailbox.RespondAsync(a.First, a.Decision, settings.Message, ct);
                 if (outcome == ResponseOutcome.Gone)
                 {
                     counts.LeftAlone++;
                     _logger.LogInformation(
                         "An invite was gone when answering it (removed, or already answered), so it was left alone");
+                }
+                else if (outcome == ResponseOutcome.Changed)
+                {
+                    counts.LeftAlone++;
+                    _logger.LogInformation(
+                        "An invite changed since it was read (answered, moved or cancelled), so it was left alone");
                 }
                 else if (a.Decision == Decision.Decline)
                 {

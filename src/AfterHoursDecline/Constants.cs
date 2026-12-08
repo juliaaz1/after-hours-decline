@@ -49,6 +49,8 @@ public static class Constants
     public const string GraphAcceptHeader = "Accept";
     public const string GraphJsonContentType = "application/json";
     public const string GraphErrorMappingKey = "XXX";
+    public static readonly string[] GraphInviteCheckFields = ["responseStatus", "start", "end", "isCancelled", "isAllDay"];
+    public static readonly string[] GraphSeriesCheckFields = ["responseStatus", "isCancelled"];
 
     public const string FirstRunFileName = "first-run.txt";
     public const string RunLockFileName = "run.lock";

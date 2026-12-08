@@ -126,10 +126,48 @@ public sealed class GraphMailbox : IMailbox
             zone);
     }
 
-    public async Task<ResponseOutcome> RespondAsync(string eventId, Decision decision, string? message, CancellationToken ct)
+    public Task<ResponseOutcome> RespondAsync(Invite invite, Decision decision, string? message, CancellationToken ct) =>
+        CheckThenAnswerAsync(
+            invite.EventId,
+            Constants.GraphInviteCheckFields,
+            e => GraphInviteMapper.IsUnchanged(e, invite),
+            decision,
+            message,
+            ct);
+
+    public Task<ResponseOutcome> RespondToSeriesAsync(
+        string seriesMasterId, Decision decision, string? message, CancellationToken ct) =>
+        CheckThenAnswerAsync(
+            seriesMasterId,
+            Constants.GraphSeriesCheckFields,
+            GraphInviteMapper.IsStillUnanswered,
+            decision,
+            message,
+            ct);
+
+    private async Task<ResponseOutcome> CheckThenAnswerAsync(
+        string eventId,
+        string[] checkFields,
+        Func<Event, bool> stillToAnswer,
+        Decision decision,
+        string? message,
+        CancellationToken ct)
     {
+        if (decision is not (Decision.Decline or Decision.Tentative))
+        {
+            throw new ArgumentOutOfRangeException(nameof(decision), decision, null);
+        }
         try
         {
+            var current = await _client.Me.Events[eventId].GetAsync(request =>
+            {
+                request.QueryParameters.Select = checkFields;
+                AddReadHeaders(request.Headers);
+            }, ct);
+            if (current is null || !stillToAnswer(current))
+            {
+                return ResponseOutcome.Changed;
+            }
             await PostAnswerAsync(eventId, decision, message, ct);
             return ResponseOutcome.Sent;
         }

@@ -15,6 +15,22 @@ public static class GraphInviteMapper
         && !string.IsNullOrWhiteSpace(e.Organizer?.EmailAddress?.Address)
         && e.ResponseStatus?.Response == ResponseType.NotResponded;
 
+    public static bool IsStillUnanswered(Event e) =>
+        e.IsCancelled != true && e.ResponseStatus?.Response == ResponseType.NotResponded;
+
+    public static bool IsUnchanged(Event e, Invite invite)
+    {
+        if (!IsStillUnanswered(e) || (e.IsAllDay == true) != invite.IsAllDay)
+        {
+            return false;
+        }
+        if (invite.IsAllDay)
+        {
+            return ParseLocal(e.Start)?.Date == invite.AllDayStart && ParseLocal(e.End)?.Date == invite.AllDayEnd;
+        }
+        return ParseUtc(e.Start) == invite.Start && ParseUtc(e.End) == invite.End;
+    }
+
     public static Invite? Map(Event e)
     {
         if (string.IsNullOrEmpty(e.Id) || e.CreatedDateTime is not { } created)

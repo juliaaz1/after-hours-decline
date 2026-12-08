@@ -24,11 +24,11 @@ public sealed class GraphMailboxTests
     private static MailboxUnderTest Create(Func<HttpRequestMessage, string?, FakeResponse>? respond = null)
     {
         var handler = new FakeHttpHandler(respond ?? ((request, _) =>
-            request.Method == HttpMethod.Get
-                ? FakeResponse.Ok(request.RequestUri!.Query.Contains("skiptoken")
-                    ? Fixture("graph-invites-page2.json")
-                    : Fixture("graph-invites-page1.json"))
-                : FakeResponse.Accepted()));
+            request.Method != HttpMethod.Get ? FakeResponse.Accepted()
+            : request.RequestUri!.AbsolutePath.StartsWith("/v1.0/me/events/") ? FakeResponse.Ok(EventCheck())
+            : FakeResponse.Ok(request.RequestUri.Query.Contains("skiptoken")
+                ? Fixture("graph-invites-page2.json")
+                : Fixture("graph-invites-page1.json"))));
         var client = new GraphServiceClient(new HttpClient(handler), new AnonymousAuthenticationProvider());
         var logger = new CapturingLogger<GraphMailbox>();
         return new MailboxUnderTest(new GraphMailbox(client, logger), handler, logger);
@@ -108,6 +108,7 @@ public sealed class GraphMailboxTests
         var (mailbox, handler, _) = Create((request, _) =>
             request.Method != HttpMethod.Get ? FakeResponse.Accepted()
             : request.RequestUri!.AbsolutePath.EndsWith("/workingHours") ? FakeResponse.Ok(Fixture("graph-working-hours.json"))
+            : request.RequestUri.AbsolutePath.StartsWith("/v1.0/me/events/") ? FakeResponse.Ok(EventCheck())
             : FakeResponse.Ok(request.RequestUri.Query.Contains("skiptoken")
                 ? Fixture("graph-invites-page2.json")
                 : Fixture("graph-invites-page1.json")));
@@ -351,15 +352,60 @@ public sealed class GraphMailboxTests
         Assert.Equal(403, ex.ResponseStatusCode);
     }
 
+    private static readonly Invite EventOne = new(
+        "evt-1",
+        Instant.FromUtc(2026, 12, 12, 15, 30),
+        Instant.FromUtc(2026, 12, 12, 16, 0),
+        false,
+        null,
+        null,
+        "Planning",
+        "pat@example.com",
+        Instant.FromUtc(2026, 12, 5, 10, 0));
+
+    private static readonly Invite AllDayOne = new(
+        "evt-1",
+        Instant.FromUtc(2026, 12, 12, 0, 0),
+        Instant.FromUtc(2026, 12, 14, 0, 0),
+        true,
+        new LocalDate(2026, 12, 12),
+        new LocalDate(2026, 12, 14),
+        "Planning",
+        "pat@example.com",
+        Instant.FromUtc(2026, 12, 5, 10, 0));
+
+    private static string EventCheck(
+        string response = "notResponded",
+        string start = "2026-12-12T15:30:00.0000000",
+        string end = "2026-12-12T16:00:00.0000000",
+        bool cancelled = false,
+        bool allDay = false) =>
+        $$"""
+            {
+              "responseStatus": { "response": "{{response}}" },
+              "start": { "dateTime": "{{start}}", "timeZone": "UTC" },
+              "end": { "dateTime": "{{end}}", "timeZone": "UTC" },
+              "isAllDay": {{(allDay ? "true" : "false")}},
+              "isCancelled": {{(cancelled ? "true" : "false")}}
+            }
+            """;
+
+    private static MailboxUnderTest CreateForAnswer(string eventJson, HttpStatusCode postStatus = HttpStatusCode.Accepted) =>
+        Create((request, _) => request.Method == HttpMethod.Get
+            ? FakeResponse.Ok(eventJson)
+            : postStatus == HttpStatusCode.Accepted
+                ? FakeResponse.Accepted()
+                : new FakeResponse(postStatus, """{ "error": { "code": "ErrorItemNotFound", "message": "Not found." } }"""));
+
     [Fact]
     public async Task Respond_DeclineWithMessage_PostsCommentAndSendResponse()
     {
         var (mailbox, handler, _) = Create();
 
-        await mailbox.RespondAsync("evt-1", Decision.Decline, "Outside my hours.", CancellationToken.None);
+        var outcome = await mailbox.RespondAsync(EventOne, Decision.Decline, "Outside my hours.", CancellationToken.None);
 
-        var request = Assert.Single(handler.Requests);
-        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal(ResponseOutcome.Sent, outcome);
+        var request = Assert.Single(handler.Requests, r => r.Method == HttpMethod.Post);
         Assert.Equal("/v1.0/me/events/evt-1/decline", request.Url.AbsolutePath);
         using var json = JsonDocument.Parse(request.Body!);
         var body = BodyProperties(json);
@@ -376,10 +422,9 @@ public sealed class GraphMailboxTests
     {
         var (mailbox, handler, _) = Create();
 
-        await mailbox.RespondAsync("evt-1", Decision.Tentative, message, CancellationToken.None);
+        await mailbox.RespondAsync(EventOne, Decision.Tentative, message, CancellationToken.None);
 
-        var request = Assert.Single(handler.Requests);
-        Assert.Equal(HttpMethod.Post, request.Method);
+        var request = Assert.Single(handler.Requests, r => r.Method == HttpMethod.Post);
         Assert.Equal("/v1.0/me/events/evt-1/tentativelyAccept", request.Url.AbsolutePath);
         using var json = JsonDocument.Parse(request.Body!);
         var body = BodyProperties(json);
@@ -388,17 +433,112 @@ public sealed class GraphMailboxTests
     }
 
     [Fact]
-    public async Task Respond_OccurrenceId_PostsToThatOccurrence()
+    public async Task Respond_OccurrenceId_ChecksAndPostsToThatOccurrence()
     {
         var (mailbox, handler, _) = Create();
         const string occurrenceId = "AAMkAGI2THVSAAA=_occurrence_20261212";
 
-        await mailbox.RespondAsync(occurrenceId, Decision.Decline, null, CancellationToken.None);
+        await mailbox.RespondAsync(EventOne with { EventId = occurrenceId }, Decision.Decline, null, CancellationToken.None);
 
-        var request = Assert.Single(handler.Requests);
         Assert.Equal(
-            $"/v1.0/me/events/{occurrenceId}/decline",
-            Uri.UnescapeDataString(request.Url.AbsolutePath));
+            [$"/v1.0/me/events/{occurrenceId}", $"/v1.0/me/events/{occurrenceId}/decline"],
+            handler.Requests.Select(r => Uri.UnescapeDataString(r.Url.AbsolutePath)));
+    }
+
+    [Fact]
+    public async Task Respond_ReadsTheEventAgainInUtcBeforePosting()
+    {
+        var (mailbox, handler, _) = Create();
+
+        await mailbox.RespondAsync(EventOne, Decision.Decline, null, CancellationToken.None);
+
+        Assert.Equal([HttpMethod.Get, HttpMethod.Post], handler.Requests.Select(r => r.Method));
+        var check = handler.Requests[0];
+        Assert.Equal("/v1.0/me/events/evt-1", check.Url.AbsolutePath);
+        var query = Uri.UnescapeDataString(check.Url.Query);
+        foreach (var field in new[] { "responseStatus", "start", "end", "isCancelled", "isAllDay" })
+        {
+            Assert.Contains(field, query);
+        }
+        Assert.Contains("outlook.timezone=\"UTC\"", string.Join(",", check.Headers["Prefer"]));
+    }
+
+    [Theory]
+    [InlineData("accepted", "2026-12-12T15:30:00.0000000", "2026-12-12T16:00:00.0000000", false)]
+    [InlineData("tentativelyAccepted", "2026-12-12T15:30:00.0000000", "2026-12-12T16:00:00.0000000", false)]
+    [InlineData("declined", "2026-12-12T15:30:00.0000000", "2026-12-12T16:00:00.0000000", false)]
+    [InlineData("none", "2026-12-12T15:30:00.0000000", "2026-12-12T16:00:00.0000000", false)]
+    [InlineData("notResponded", "2026-12-12T16:30:00.0000000", "2026-12-12T17:00:00.0000000", false)]
+    [InlineData("notResponded", "2026-12-12T15:30:00.0000000", "2026-12-12T16:30:00.0000000", false)]
+    [InlineData("notResponded", "2026-12-12T15:30:00.0000000", "2026-12-12T16:00:00.0000000", true)]
+    public async Task Respond_EventAnsweredMovedOrCancelledSinceRead_ReturnsChangedAndPostsNothing(
+        string response, string start, string end, bool cancelled)
+    {
+        var (mailbox, handler, _) = CreateForAnswer(EventCheck(response, start, end, cancelled));
+
+        var outcome = await mailbox.RespondAsync(EventOne, Decision.Decline, null, CancellationToken.None);
+
+        Assert.Equal(ResponseOutcome.Changed, outcome);
+        Assert.DoesNotContain(handler.Requests, r => r.Method == HttpMethod.Post);
+    }
+
+    [Fact]
+    public async Task Respond_TimedEventMadeAllDay_ReturnsChanged()
+    {
+        var (mailbox, handler, _) = CreateForAnswer(EventCheck(allDay: true));
+
+        var outcome = await mailbox.RespondAsync(EventOne, Decision.Decline, null, CancellationToken.None);
+
+        Assert.Equal(ResponseOutcome.Changed, outcome);
+        Assert.DoesNotContain(handler.Requests, r => r.Method == HttpMethod.Post);
+    }
+
+    [Theory]
+    [InlineData("2026-12-12T00:00:00.0000000", "2026-12-14T00:00:00.0000000", ResponseOutcome.Sent)]
+    [InlineData("2026-12-12T00:00:00.0000000", "2026-12-15T00:00:00.0000000", ResponseOutcome.Changed)]
+    [InlineData("2026-12-13T00:00:00.0000000", "2026-12-14T00:00:00.0000000", ResponseOutcome.Changed)]
+    public async Task Respond_AllDayEvent_ComparesDays(string start, string end, ResponseOutcome expected)
+    {
+        var (mailbox, _, _) = CreateForAnswer(EventCheck(start: start, end: end, allDay: true));
+
+        var outcome = await mailbox.RespondAsync(AllDayOne, Decision.Decline, null, CancellationToken.None);
+
+        Assert.Equal(expected, outcome);
+    }
+
+    [Fact]
+    public async Task RespondToSeries_Unanswered_ChecksTheMasterThenPostsToIt()
+    {
+        var (mailbox, handler, _) = CreateForAnswer("""{ "responseStatus": { "response": "notResponded" }, "isCancelled": false }""");
+
+        var outcome = await mailbox.RespondToSeriesAsync("master-1", Decision.Decline, "Outside my hours.", CancellationToken.None);
+
+        Assert.Equal(ResponseOutcome.Sent, outcome);
+        Assert.Equal(
+            ["/v1.0/me/events/master-1", "/v1.0/me/events/master-1/decline"],
+            handler.Requests.Select(r => r.Url.AbsolutePath));
+        var query = Uri.UnescapeDataString(handler.Requests[0].Url.Query);
+        Assert.Contains("responseStatus", query);
+        Assert.Contains("isCancelled", query);
+        using var json = JsonDocument.Parse(handler.Requests[1].Body!);
+        var body = BodyProperties(json);
+        Assert.Equal("Outside my hours.", body["comment"].GetString());
+        Assert.True(body["sendresponse"].GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("accepted", false)]
+    [InlineData("declined", false)]
+    [InlineData("notResponded", true)]
+    public async Task RespondToSeries_MasterAnsweredOrCancelled_ReturnsChangedAndPostsNothing(string response, bool cancelled)
+    {
+        var (mailbox, handler, _) = CreateForAnswer(
+            $$"""{ "responseStatus": { "response": "{{response}}" }, "isCancelled": {{(cancelled ? "true" : "false")}} }""");
+
+        var outcome = await mailbox.RespondToSeriesAsync("master-1", Decision.Tentative, null, CancellationToken.None);
+
+        Assert.Equal(ResponseOutcome.Changed, outcome);
+        Assert.DoesNotContain(handler.Requests, r => r.Method == HttpMethod.Post);
     }
 
     [Fact]
@@ -407,7 +547,9 @@ public sealed class GraphMailboxTests
         var (mailbox, handler, _) = Create();
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            mailbox.RespondAsync("evt-1", Decision.None, null, CancellationToken.None));
+            mailbox.RespondAsync(EventOne, Decision.None, null, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            mailbox.RespondToSeriesAsync("master-1", Decision.None, null, CancellationToken.None));
         Assert.Empty(handler.Requests);
     }
 
@@ -419,18 +561,31 @@ public sealed class GraphMailboxTests
             """{ "error": { "code": "ErrorAccessDenied", "message": "Access is denied." } }"""));
 
         var ex = await Assert.ThrowsAsync<ODataError>(() =>
-            mailbox.RespondAsync("evt-1", Decision.Decline, null, CancellationToken.None));
+            mailbox.RespondAsync(EventOne, Decision.Decline, null, CancellationToken.None));
         Assert.Equal(403, ex.ResponseStatusCode);
     }
 
     [Fact]
-    public async Task Respond_NotFound_ReturnsGone()
+    public async Task Respond_EventNotFoundWhenChecked_ReturnsGone()
     {
-        var (mailbox, _, _) = Create((_, _) => new FakeResponse(
+        var (mailbox, handler, _) = Create((_, _) => new FakeResponse(
             HttpStatusCode.NotFound,
             """{ "error": { "code": "ErrorItemNotFound", "message": "Not found." } }"""));
 
-        var outcome = await mailbox.RespondAsync("evt-1", Decision.Decline, null, CancellationToken.None);
+        var outcome = await mailbox.RespondAsync(EventOne, Decision.Decline, null, CancellationToken.None);
+        var series = await mailbox.RespondToSeriesAsync("master-1", Decision.Decline, null, CancellationToken.None);
+
+        Assert.Equal(ResponseOutcome.Gone, outcome);
+        Assert.Equal(ResponseOutcome.Gone, series);
+        Assert.DoesNotContain(handler.Requests, r => r.Method == HttpMethod.Post);
+    }
+
+    [Fact]
+    public async Task Respond_AnswerNotFound_ReturnsGone()
+    {
+        var (mailbox, _, _) = CreateForAnswer(EventCheck(), HttpStatusCode.NotFound);
+
+        var outcome = await mailbox.RespondAsync(EventOne, Decision.Decline, null, CancellationToken.None);
 
         Assert.Equal(ResponseOutcome.Gone, outcome);
     }
