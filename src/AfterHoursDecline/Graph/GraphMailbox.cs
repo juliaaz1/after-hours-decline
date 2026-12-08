@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net;
 using AfterHoursDecline.Deciding;
 using AfterHoursDecline.Hours;
 using AfterHoursDecline.Running;
@@ -254,7 +253,8 @@ public sealed class GraphMailbox : IMailbox
             await PostAnswerAsync(eventId, decision, message, ct);
             return ResponseOutcome.Sent;
         }
-        catch (ODataError ex) when (ex.ResponseStatusCode == (int)HttpStatusCode.NotFound)
+        catch (ODataError ex)
+            when (string.Equals(ex.Error?.Code, Constants.GraphItemNotFoundCode, StringComparison.OrdinalIgnoreCase))
         {
             return ResponseOutcome.Gone;
         }

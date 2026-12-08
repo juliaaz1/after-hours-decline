@@ -757,12 +757,14 @@ public sealed class GraphMailboxTests
         Assert.Equal(403, ex.ResponseStatusCode);
     }
 
-    [Fact]
-    public async Task Respond_EventNotFoundWhenChecked_ReturnsGone()
+    [Theory]
+    [InlineData("ErrorItemNotFound")]
+    [InlineData("errorItemNotFound")]
+    public async Task Respond_EventNotFoundWhenChecked_ReturnsGone(string code)
     {
         var (mailbox, handler, _) = Create((_, _) => new FakeResponse(
             HttpStatusCode.NotFound,
-            """{ "error": { "code": "ErrorItemNotFound", "message": "Not found." } }"""));
+            $$"""{ "error": { "code": "{{code}}", "message": "Not found." } }"""));
 
         var outcome = await mailbox.RespondAsync(EventOne, Decision.Decline, null, CancellationToken.None);
         var series = await mailbox.RespondToSeriesAsync("master-1", "ck-1", Decision.Decline, null, CancellationToken.None);
@@ -780,5 +782,36 @@ public sealed class GraphMailboxTests
         var outcome = await mailbox.RespondAsync(EventOne, Decision.Decline, null, CancellationToken.None);
 
         Assert.Equal(ResponseOutcome.Gone, outcome);
+    }
+
+    [Theory]
+    [InlineData("ResourceNotFound")]
+    [InlineData("UnknownError")]
+    public async Task Respond_OtherNotFoundWhenChecked_Throws(string code)
+    {
+        var (mailbox, handler, _) = Create((_, _) => new FakeResponse(
+            HttpStatusCode.NotFound,
+            $$"""{ "error": { "code": "{{code}}", "message": "Not found." } }"""));
+
+        var single = await Assert.ThrowsAsync<ODataError>(() =>
+            mailbox.RespondAsync(EventOne, Decision.Decline, null, CancellationToken.None));
+        var series = await Assert.ThrowsAsync<ODataError>(() =>
+            mailbox.RespondToSeriesAsync("master-1", "ck-1", Decision.Decline, null, CancellationToken.None));
+
+        Assert.Equal(404, single.ResponseStatusCode);
+        Assert.Equal(404, series.ResponseStatusCode);
+        Assert.DoesNotContain(handler.Requests, r => r.Method == HttpMethod.Post);
+    }
+
+    [Fact]
+    public async Task Respond_AnswerOtherNotFound_Throws()
+    {
+        var (mailbox, _, _) = Create((request, _) => request.Method == HttpMethod.Get
+            ? FakeResponse.Ok(EventCheck())
+            : new FakeResponse(HttpStatusCode.NotFound, """{ "error": { "code": "ResourceNotFound", "message": "Not found." } }"""));
+
+        var ex = await Assert.ThrowsAsync<ODataError>(() =>
+            mailbox.RespondAsync(EventOne, Decision.Decline, null, CancellationToken.None));
+        Assert.Equal(404, ex.ResponseStatusCode);
     }
 }
