@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using AfterHoursDecline.Security;
 
@@ -55,6 +56,47 @@ public sealed class EncryptedFileStoreTests : IDisposable
     public void Read_MissingFile_ReturnsNull()
     {
         Assert.Null(new EncryptedFileStore(FilePath, NewKey()).Read());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(16)]
+    [InlineData(31)]
+    [InlineData(33)]
+    public void Constructor_KeyNot32Bytes_Throws(int length)
+    {
+        var ex = Assert.Throws<ArgumentException>(() => new EncryptedFileStore(FilePath, new byte[length]));
+
+        Assert.Contains("32", ex.Message);
+    }
+
+    [Fact]
+    public void Write_Succeeds_LeavesOnlyTheFile()
+    {
+        new EncryptedFileStore(FilePath, NewKey()).Write([1, 2, 3]);
+
+        Assert.Equal([FilePath], Directory.GetFileSystemEntries(_dir));
+    }
+
+    [Fact]
+    public void Write_MoveFails_DeletesTempFile()
+    {
+        Directory.CreateDirectory(FilePath);
+
+        var ex = Record.Exception(() => new EncryptedFileStore(FilePath, NewKey()).Write([1, 2, 3]));
+
+        Assert.True(ex is IOException or UnauthorizedAccessException, ex?.ToString());
+        Assert.Equal([FilePath], Directory.GetFileSystemEntries(_dir));
+    }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void Write_OnUnix_KeepsFolderAndFilePrivate()
+    {
+        new EncryptedFileStore(FilePath, NewKey()).Write([1, 2, 3]);
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(_dir));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(FilePath));
     }
 
     [Fact]

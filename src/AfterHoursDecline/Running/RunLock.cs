@@ -1,3 +1,5 @@
+using AfterHoursDecline.Security;
+
 namespace AfterHoursDecline.Running;
 
 public sealed class RunLock : IDisposable
@@ -11,11 +13,11 @@ public sealed class RunLock : IDisposable
 
     public static RunLock Acquire(string dataDir)
     {
-        Directory.CreateDirectory(dataDir);
+        PrivateFiles.CreateDirectory(dataDir);
         var path = Path.Combine(dataDir, Constants.RunLockFileName);
         try
         {
-            return new RunLock(new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None));
+            return new RunLock(PrivateFiles.Open(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None));
         }
         catch (IOException ex)
         {

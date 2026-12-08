@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using AfterHoursDecline.Running;
 using NodaTime;
 
@@ -41,6 +42,38 @@ public sealed class FirstRunMarkerTests : IDisposable
 
         Assert.Equal(Instant.FromUtc(2026, 11, 1, 8, 0), first);
         Assert.Equal("2026-11-01T08:00:00Z\n", File.ReadAllText(MarkerPath));
+    }
+
+    [Fact]
+    public void GetOrCreate_NoFile_LeavesOnlyTheMarker()
+    {
+        new FirstRunMarker(_dataDir).GetOrCreate(Now);
+
+        Assert.Equal([MarkerPath], Directory.GetFileSystemEntries(_dataDir));
+    }
+
+    [Fact]
+    public void GetOrCreate_AnotherWriterHoldsTheOldTempName_StillWritesTheMarker()
+    {
+        Directory.CreateDirectory(_dataDir);
+        var otherTemp = MarkerPath + ".tmp";
+        using (var other = new FileStream(otherTemp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            Assert.Equal(Now, new FirstRunMarker(_dataDir).GetOrCreate(Now));
+        }
+
+        Assert.Equal("2026-12-07T17:00:30Z", File.ReadAllText(MarkerPath).Trim());
+        Assert.Equal([MarkerPath, otherTemp], Directory.GetFiles(_dataDir).Order());
+    }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void GetOrCreate_OnUnix_KeepsFolderAndMarkerPrivate()
+    {
+        new FirstRunMarker(_dataDir).GetOrCreate(Now);
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(_dataDir));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(MarkerPath));
     }
 
     [Fact]

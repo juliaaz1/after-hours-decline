@@ -7,6 +7,11 @@ public sealed class EncryptedFileStore(string path, byte[] key)
     private const int NonceSize = 12;
     private const int TagSize = 16;
 
+    private readonly byte[] _key = key.Length == Constants.EncryptionKeyBytes
+        ? key
+        : throw new ArgumentException(
+            $"The encryption key must be {Constants.EncryptionKeyBytes} bytes, but is {key.Length}.", nameof(key));
+
     public string Path { get; } = path;
 
     public byte[]? Read()
@@ -29,7 +34,7 @@ public sealed class EncryptedFileStore(string path, byte[] key)
         var tag = blob.AsSpan(NonceSize, TagSize);
         var cipher = blob.AsSpan(NonceSize + TagSize);
         var plain = new byte[cipher.Length];
-        using var aes = new AesGcm(key, TagSize);
+        using var aes = new AesGcm(_key, TagSize);
         aes.Decrypt(nonce, cipher, tag, plain);
         return plain;
     }
@@ -44,18 +49,16 @@ public sealed class EncryptedFileStore(string path, byte[] key)
         var tag = blob.AsSpan(NonceSize, TagSize);
         var cipher = blob.AsSpan(NonceSize + TagSize);
         RandomNumberGenerator.Fill(nonce);
-        using var aes = new AesGcm(key, TagSize);
+        using var aes = new AesGcm(_key, TagSize);
         aes.Encrypt(nonce, data, cipher, tag);
 
         var directory = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(Path));
         if (directory is not null)
         {
-            Directory.CreateDirectory(directory);
+            PrivateFiles.CreateDirectory(directory);
         }
-        var temp = $"{Path}.{Guid.NewGuid():N}.tmp";
-        try
+        PrivateFiles.WriteThenMove(Path, blob, temp =>
         {
-            File.WriteAllBytes(temp, blob);
             if (File.Exists(Path))
             {
                 File.Replace(temp, Path, null);
@@ -64,10 +67,6 @@ public sealed class EncryptedFileStore(string path, byte[] key)
             {
                 File.Move(temp, Path);
             }
-        }
-        finally
-        {
-            File.Delete(temp);
-        }
+        });
     }
 }

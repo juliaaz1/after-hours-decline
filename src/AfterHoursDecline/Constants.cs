@@ -28,6 +28,9 @@ public static class Constants
     public const int EncryptionKeyBytes = 32;
     public const string TokenFilePrefix = "tokens-";
     public const string TokenFileExtension = ".bin";
+    public const string TempFileExtension = ".tmp";
+    public const UnixFileMode PrivateFolderMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+    public const UnixFileMode PrivateFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     public const string LoopbackRedirectUri = "http://localhost";
     public const string MsAuthorityBase = "https://login.microsoftonline.com/";
     public const string GraphHost = "graph.microsoft.com";

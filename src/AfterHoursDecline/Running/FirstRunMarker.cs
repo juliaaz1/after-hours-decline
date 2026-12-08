@@ -1,3 +1,5 @@
+using System.Text;
+using AfterHoursDecline.Security;
 using NodaTime;
 using NodaTime.Text;
 
@@ -29,10 +31,9 @@ public sealed class FirstRunMarker(string dataDir)
         {
             return existing;
         }
-        Directory.CreateDirectory(dataDir);
-        var temp = _path + ".tmp";
-        File.WriteAllText(temp, InstantPattern.ExtendedIso.Format(now));
-        File.Move(temp, _path, overwrite: false);
+        PrivateFiles.CreateDirectory(dataDir);
+        var text = Encoding.UTF8.GetBytes(InstantPattern.ExtendedIso.Format(now));
+        PrivateFiles.WriteThenMove(_path, text, temp => File.Move(temp, _path, overwrite: false));
         return now;
     }
 }

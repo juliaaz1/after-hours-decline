@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using AfterHoursDecline.Running;
 
 namespace AfterHoursDecline.Tests;
@@ -30,6 +31,16 @@ public sealed class RunLockTests : IDisposable
         var ex = Assert.Throws<DeclineConfigurationException>(() => RunLock.Acquire(_dataDir));
         Assert.Contains("already running", ex.Message);
         Assert.Contains(Constants.DataDirEnv, ex.Message);
+    }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void Acquire_OnUnix_KeepsFolderAndLockFilePrivate()
+    {
+        using var runLock = RunLock.Acquire(_dataDir);
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(_dataDir));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(Path.Combine(_dataDir, "run.lock")));
     }
 
     [Fact]
