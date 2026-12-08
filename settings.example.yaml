@@ -23,7 +23,7 @@ message: "Thanks for the invite. This is outside my working hours, so I can't ma
 handleExistingInvites: false
 
 # If one run would respond to more than this many invites, it responds to none.
-# A recurring series counts as one.
+# Every answer counts. One answer for a whole recurring series counts as one.
 maxResponsesPerRun: 20
 
 # Invites that match any entry here are never answered. Matching ignores case.
