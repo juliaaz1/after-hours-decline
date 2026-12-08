@@ -14,5 +14,6 @@ public interface IMailbox
 
     Task<ResponseOutcome> RespondAsync(Invite invite, Decision decision, string? message, CancellationToken ct);
 
-    Task<ResponseOutcome> RespondToSeriesAsync(string seriesMasterId, Decision decision, string? message, CancellationToken ct);
+    Task<ResponseOutcome> RespondToSeriesAsync(
+        string seriesMasterId, string changeKey, Decision decision, string? message, CancellationToken ct);
 }

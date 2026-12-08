@@ -52,8 +52,8 @@ public static class Constants
     public const string GraphDateHeader = "Date";
     public const int MaxClockSkewMinutes = 5;
     public static readonly string[] GraphInviteCheckFields = ["responseStatus", "start", "end", "isCancelled", "isAllDay"];
-    public static readonly string[] GraphSeriesCheckFields = ["responseStatus", "isCancelled"];
-    public static readonly string[] GraphSeriesMasterFields = ["recurrence", "start", "end", "responseStatus", "isCancelled"];
+    public static readonly string[] GraphSeriesCheckFields = ["responseStatus", "isCancelled", "changeKey"];
+    public static readonly string[] GraphSeriesMasterFields = ["recurrence", "start", "end", "changeKey", "responseStatus", "isCancelled"];
     public static readonly string[] GraphSeriesInstanceFields =
     [
         "id", "createdDateTime", "subject", "organizer", "start", "end", "isAllDay", "isOrganizer", "isCancelled",

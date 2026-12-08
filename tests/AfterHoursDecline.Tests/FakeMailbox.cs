@@ -23,6 +23,10 @@ public sealed class FakeMailbox(WorkingHours hours) : IMailbox
 
     public List<string> SeriesAnswered { get; } = [];
 
+    public List<string> SeriesChangeKeys { get; } = [];
+
+    public string? ChangeKey { get; set; } = "ck-1";
+
     public Dictionary<string, Func<Instant, Instant, SeriesRead>> Series { get; } = [];
 
     public List<SeriesReadCall> SeriesReads { get; } = [];
@@ -77,16 +81,17 @@ public sealed class FakeMailbox(WorkingHours hours) : IMailbox
         var instances = Invites.Where(i => i.SeriesMasterId == seriesMasterId).ToList();
         var end = instances.Max(i => i.End);
         return Task.FromResult(
-            new SeriesRead(true, end, end < to ? end : to, instances, !SeriesNotAllPending.Contains(seriesMasterId)));
+            new SeriesRead(ChangeKey, true, end, end < to ? end : to, instances, !SeriesNotAllPending.Contains(seriesMasterId)));
     }
 
     public Task<ResponseOutcome> RespondAsync(Invite invite, Decision decision, string? message, CancellationToken ct) =>
         Answer(invite.EventId, decision, message);
 
     public Task<ResponseOutcome> RespondToSeriesAsync(
-        string seriesMasterId, Decision decision, string? message, CancellationToken ct)
+        string seriesMasterId, string changeKey, Decision decision, string? message, CancellationToken ct)
     {
         SeriesAnswered.Add(seriesMasterId);
+        SeriesChangeKeys.Add(changeKey);
         return Answer(seriesMasterId, decision, message);
     }
 

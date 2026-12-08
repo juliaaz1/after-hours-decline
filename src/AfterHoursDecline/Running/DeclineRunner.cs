@@ -190,8 +190,8 @@ public sealed class DeclineRunner(
             ct.ThrowIfCancellationRequested();
             try
             {
-                var outcome = a.IsSeries
-                    ? await mailbox.RespondToSeriesAsync(a.EventId, a.Decision, settings.Message, ct)
+                var outcome = a.SeriesChangeKey is { } changeKey
+                    ? await mailbox.RespondToSeriesAsync(a.EventId, changeKey, a.Decision, settings.Message, ct)
                     : await mailbox.RespondAsync(a.First, a.Decision, settings.Message, ct);
                 if (outcome == ResponseOutcome.Gone)
                 {
@@ -267,7 +267,7 @@ public sealed class DeclineRunner(
             var decision = decider.Decide(invite, hours);
             if (decision != Decision.None)
             {
-                units.Add([new PlannedAnswer(invite.EventId, decision, invite, false)]);
+                units.Add([new PlannedAnswer(invite.EventId, decision, invite)]);
             }
         }
         foreach (var series in read.Invites.Where(i => i.IsInSeries).GroupBy(i => i.SeriesMasterId!))
@@ -294,7 +294,7 @@ public sealed class DeclineRunner(
         var upcoming = occurrences
             .Where(i => StartsAt(i, hours.Zone) > now)
             .OrderBy(i => i.Start)
-            .Select(i => new PlannedAnswer(i.EventId, decider.Decide(i, hours), i, false))
+            .Select(i => new PlannedAnswer(i.EventId, decider.Decide(i, hours), i))
             .ToList();
         var answers = upcoming.Where(a => a.Decision != Decision.None).ToList();
         if (answers.Count == 0)
@@ -323,11 +323,13 @@ public sealed class DeclineRunner(
         {
             return [];
         }
-        if (!await WholeSeriesGetsAsync(seriesMasterId, answers[0].Decision, created[0], hours, now, handleCreatedAfter, ct))
+        var changeKey = await WholeSeriesChangeKeyAsync(
+            seriesMasterId, answers[0].Decision, created[0], hours, now, handleCreatedAfter, ct);
+        if (changeKey is null)
         {
             return OneByOne(answers, hours, now);
         }
-        return [new PlannedAnswer(seriesMasterId, answers[0].Decision, answers[0].First, true)];
+        return [new PlannedAnswer(seriesMasterId, answers[0].Decision, answers[0].First, changeKey)];
     }
 
     private static List<PlannedAnswer> OneByOne(List<PlannedAnswer> answers, WorkingHours hours, Instant now)
@@ -336,7 +338,7 @@ public sealed class DeclineRunner(
         return answers.Where(a => StartsAt(a.First, hours.Zone) < until).ToList();
     }
 
-    private async Task<bool> WholeSeriesGetsAsync(
+    private async Task<string?> WholeSeriesChangeKeyAsync(
         string seriesMasterId,
         Decision decision,
         bool createdAfterFirstRun,
@@ -355,10 +357,11 @@ public sealed class DeclineRunner(
         {
             _logger.LogWarning(
                 "Reading a recurring series failed, so its meetings are answered one by one: {Reason}", ErrorText.Describe(ex));
-            return false;
+            return null;
         }
         var readToTheEnd = series.ReadTo >= to || (series.SeriesEnd is { } end && series.ReadTo >= end);
         var whole = readToTheEnd
+            && !string.IsNullOrEmpty(series.ChangeKey)
             && series.MasterPending
             && series.AllInstancesPending
             && series.Instances.Count > 0
@@ -371,11 +374,15 @@ public sealed class DeclineRunner(
             _logger.LogInformation(
                 "A recurring series has meetings in the next year that get a different answer or can't be answered as a series, "
                 + "so its meetings are answered one by one");
+            return null;
         }
-        return whole;
+        return series.ChangeKey;
     }
 
-    private sealed record PlannedAnswer(string EventId, Decision Decision, Invite First, bool IsSeries);
+    private sealed record PlannedAnswer(string EventId, Decision Decision, Invite First, string? SeriesChangeKey = null)
+    {
+        public bool IsSeries => SeriesChangeKey is not null;
+    }
 
     private sealed class ResponseCounts
     {

@@ -548,6 +548,7 @@ public sealed class GraphMailboxTests
               },
               "start": { "dateTime": "2026-12-08T15:00:00.0000000", "timeZone": "UTC" },
               "end": { "dateTime": "2026-12-08T15:30:00.0000000", "timeZone": "UTC" },
+              "changeKey": "ck-1",
               "responseStatus": { "response": "{{response}}" },
               "isCancelled": {{(cancelled ? "true" : "false")}}
             }
@@ -585,7 +586,7 @@ public sealed class GraphMailboxTests
             Assert.Contains("outlook.timezone=\"UTC\"", string.Join(",", r.Headers["Prefer"]));
         });
         var masterQuery = Uri.UnescapeDataString(handler.Requests[0].Url.Query);
-        Assert.Contains("$select=recurrence,start,end,responseStatus,isCancelled", masterQuery);
+        Assert.Contains("$select=recurrence,start,end,changeKey,responseStatus,isCancelled", masterQuery);
         var instancesQuery = Uri.UnescapeDataString(handler.Requests[1].Url.Query);
         Assert.Contains("startDateTime=2026-12-07T17:00:00", instancesQuery);
         Assert.Contains("endDateTime=2027-03-03T00:00:00", instancesQuery);
@@ -593,6 +594,7 @@ public sealed class GraphMailboxTests
         Assert.Contains(
             "$select=id,createdDateTime,subject,organizer,start,end,isAllDay,isOrganizer,isCancelled,responseRequested,responseStatus,type,seriesMasterId",
             instancesQuery);
+        Assert.Equal("ck-1", read.ChangeKey);
         Assert.True(read.MasterPending);
         Assert.True(read.AllInstancesPending);
         Assert.Equal(Instant.FromUtc(2027, 3, 3, 0, 0), read.SeriesEnd);
@@ -689,33 +691,43 @@ public sealed class GraphMailboxTests
     [Fact]
     public async Task RespondToSeries_Unanswered_ChecksTheMasterThenPostsToIt()
     {
-        var (mailbox, handler, _) = CreateForAnswer("""{ "responseStatus": { "response": "notResponded" }, "isCancelled": false }""");
+        var (mailbox, handler, _) = CreateForAnswer(MasterCheck());
 
-        var outcome = await mailbox.RespondToSeriesAsync("master-1", Decision.Decline, "Outside my hours.", CancellationToken.None);
+        var outcome = await mailbox.RespondToSeriesAsync("master-1", "ck-1", Decision.Decline, "Outside my hours.", CancellationToken.None);
 
         Assert.Equal(ResponseOutcome.Sent, outcome);
         Assert.Equal(
             ["/v1.0/me/events/master-1", "/v1.0/me/events/master-1/decline"],
             handler.Requests.Select(r => r.Url.AbsolutePath));
         var query = Uri.UnescapeDataString(handler.Requests[0].Url.Query);
-        Assert.Contains("responseStatus", query);
-        Assert.Contains("isCancelled", query);
+        Assert.Contains("$select=responseStatus,isCancelled,changeKey", query);
         using var json = JsonDocument.Parse(handler.Requests[1].Body!);
         var body = BodyProperties(json);
         Assert.Equal("Outside my hours.", body["comment"].GetString());
         Assert.True(body["sendresponse"].GetBoolean());
     }
 
-    [Theory]
-    [InlineData("accepted", false)]
-    [InlineData("declined", false)]
-    [InlineData("notResponded", true)]
-    public async Task RespondToSeries_MasterAnsweredOrCancelled_ReturnsChangedAndPostsNothing(string response, bool cancelled)
-    {
-        var (mailbox, handler, _) = CreateForAnswer(
-            $$"""{ "responseStatus": { "response": "{{response}}" }, "isCancelled": {{(cancelled ? "true" : "false")}} }""");
+    private static string MasterCheck(string response = "notResponded", bool cancelled = false, string changeKey = "ck-1") =>
+        $$"""
+            {
+              "responseStatus": { "response": "{{response}}" },
+              "isCancelled": {{(cancelled ? "true" : "false")}},
+              "changeKey": "{{changeKey}}"
+            }
+            """;
 
-        var outcome = await mailbox.RespondToSeriesAsync("master-1", Decision.Tentative, null, CancellationToken.None);
+    [Theory]
+    [InlineData("accepted", false, "ck-1")]
+    [InlineData("declined", false, "ck-1")]
+    [InlineData("notResponded", true, "ck-1")]
+    [InlineData("notResponded", false, "ck-2")]
+    [InlineData("notResponded", false, "")]
+    public async Task RespondToSeries_MasterAnsweredCancelledOrChanged_ReturnsChangedAndPostsNothing(
+        string response, bool cancelled, string changeKey)
+    {
+        var (mailbox, handler, _) = CreateForAnswer(MasterCheck(response, cancelled, changeKey));
+
+        var outcome = await mailbox.RespondToSeriesAsync("master-1", "ck-1", Decision.Tentative, null, CancellationToken.None);
 
         Assert.Equal(ResponseOutcome.Changed, outcome);
         Assert.DoesNotContain(handler.Requests, r => r.Method == HttpMethod.Post);
@@ -729,7 +741,7 @@ public sealed class GraphMailboxTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             mailbox.RespondAsync(EventOne, Decision.None, null, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            mailbox.RespondToSeriesAsync("master-1", Decision.None, null, CancellationToken.None));
+            mailbox.RespondToSeriesAsync("master-1", "ck-1", Decision.None, null, CancellationToken.None));
         Assert.Empty(handler.Requests);
     }
 
@@ -753,7 +765,7 @@ public sealed class GraphMailboxTests
             """{ "error": { "code": "ErrorItemNotFound", "message": "Not found." } }"""));
 
         var outcome = await mailbox.RespondAsync(EventOne, Decision.Decline, null, CancellationToken.None);
-        var series = await mailbox.RespondToSeriesAsync("master-1", Decision.Decline, null, CancellationToken.None);
+        var series = await mailbox.RespondToSeriesAsync("master-1", "ck-1", Decision.Decline, null, CancellationToken.None);
 
         Assert.Equal(ResponseOutcome.Gone, outcome);
         Assert.Equal(ResponseOutcome.Gone, series);

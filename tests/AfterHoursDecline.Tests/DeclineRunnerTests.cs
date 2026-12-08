@@ -1083,6 +1083,7 @@ public sealed class DeclineRunnerTests : IDisposable
         var saturday = Occurrence(master, new LocalDate(2026, 12, 12), 7);
         _mailbox.Invites.Add(saturday);
         _mailbox.Series[master] = (_, to) => new SeriesRead(
+            "ck-1",
             true,
             null,
             to,
@@ -1114,7 +1115,7 @@ public sealed class DeclineRunnerTests : IDisposable
         List<Invite> Noon(Instant to) =>
             Instances(master, new LocalDate(2026, 12, 7), new LocalTime(12, 0), Period.FromDays(1), to, newYork, MondayToFriday.IsWorkingDay);
         mailbox.Invites.AddRange(Noon(now + Duration.FromDays(60)));
-        mailbox.Series[master] = (_, to) => new SeriesRead(true, null, to, Noon(to), true);
+        mailbox.Series[master] = (_, to) => new SeriesRead("ck-1", true, null, to, Noon(to), true);
         var settings = Settings();
 
         await Runner(settings, now, mailbox).RunOnceAsync(false, CancellationToken.None);
@@ -1134,7 +1135,7 @@ public sealed class DeclineRunnerTests : IDisposable
         var sync = WeeklyEveningSync();
         _mailbox.Invites.AddRange(sync);
         var moved = Occurrence(SyncMaster, new LocalDate(2027, 3, 2), 10) with { Type = InviteType.Exception };
-        _mailbox.Series[SyncMaster] = (_, to) => new SeriesRead(true, null, to, [.. sync, moved], true);
+        _mailbox.Series[SyncMaster] = (_, to) => new SeriesRead("ck-1", true, null, to, [.. sync, moved], true);
 
         await Runner().RunOnceAsync(false, CancellationToken.None);
 
@@ -1147,7 +1148,7 @@ public sealed class DeclineRunnerTests : IDisposable
         WriteMarker(MarkerTime);
         var sync = WeeklyEveningSync();
         _mailbox.Invites.AddRange(sync);
-        _mailbox.Series[SyncMaster] = (_, to) => new SeriesRead(true, null, to, sync, false);
+        _mailbox.Series[SyncMaster] = (_, to) => new SeriesRead("ck-1", true, null, to, sync, false);
 
         await Runner().RunOnceAsync(false, CancellationToken.None);
 
@@ -1160,7 +1161,7 @@ public sealed class DeclineRunnerTests : IDisposable
         WriteMarker(MarkerTime);
         var sync = WeeklyEveningSync();
         _mailbox.Invites.AddRange(sync);
-        _mailbox.Series[SyncMaster] = (_, to) => new SeriesRead(false, null, to, sync, true);
+        _mailbox.Series[SyncMaster] = (_, to) => new SeriesRead("ck-1", false, null, to, sync, true);
 
         await Runner().RunOnceAsync(false, CancellationToken.None);
 
@@ -1174,7 +1175,7 @@ public sealed class DeclineRunnerTests : IDisposable
         var sync = WeeklyEveningSync();
         _mailbox.Invites.AddRange(sync);
         _mailbox.Series[SyncMaster] = (_, to) =>
-            new SeriesRead(true, to + Duration.FromDays(1), to - Duration.FromDays(1), sync, true);
+            new SeriesRead("ck-1", true, to + Duration.FromDays(1), to - Duration.FromDays(1), sync, true);
 
         await Runner().RunOnceAsync(false, CancellationToken.None);
 
@@ -1188,7 +1189,7 @@ public sealed class DeclineRunnerTests : IDisposable
         var sync = WeeklyEveningSync();
         _mailbox.Invites.AddRange(sync);
         var end = sync[^1].End;
-        _mailbox.Series[SyncMaster] = (_, _) => new SeriesRead(true, end, end, sync, true);
+        _mailbox.Series[SyncMaster] = (_, _) => new SeriesRead("ck-1", true, end, end, sync, true);
 
         await Runner().RunOnceAsync(false, CancellationToken.None);
 
@@ -1200,7 +1201,7 @@ public sealed class DeclineRunnerTests : IDisposable
     {
         WriteMarker(MarkerTime);
         _mailbox.Invites.AddRange(WeeklyEveningSync());
-        _mailbox.Series[SyncMaster] = (_, to) => new SeriesRead(true, null, to, [], true);
+        _mailbox.Series[SyncMaster] = (_, to) => new SeriesRead("ck-1", true, null, to, [], true);
 
         await Runner().RunOnceAsync(false, CancellationToken.None);
 
@@ -1214,7 +1215,7 @@ public sealed class DeclineRunnerTests : IDisposable
         var sync = WeeklyEveningSync();
         _mailbox.Invites.AddRange(sync);
         var older = Occurrence(SyncMaster, new LocalDate(2027, 3, 2), 18, created: CreatedBeforeMarker);
-        _mailbox.Series[SyncMaster] = (_, to) => new SeriesRead(true, null, to, [.. sync, older], true);
+        _mailbox.Series[SyncMaster] = (_, to) => new SeriesRead("ck-1", true, null, to, [.. sync, older], true);
 
         await Runner().RunOnceAsync(false, CancellationToken.None);
 
@@ -1230,7 +1231,7 @@ public sealed class DeclineRunnerTests : IDisposable
         List<Invite> Saturdays(Instant to) =>
             Instances(master, new LocalDate(2026, 12, 12), new LocalTime(7, 0), Period.FromWeeks(1), to, Pacific);
         _mailbox.Invites.AddRange(Saturdays(saturdayMorning + Duration.FromDays(60)).Skip(1));
-        _mailbox.Series[master] = (_, to) => new SeriesRead(true, null, to, Saturdays(to), true);
+        _mailbox.Series[master] = (_, to) => new SeriesRead("ck-1", true, null, to, Saturdays(to), true);
 
         await Runner(now: saturdayMorning).RunOnceAsync(false, CancellationToken.None);
 
@@ -1264,5 +1265,32 @@ public sealed class DeclineRunnerTests : IDisposable
         await Runner().RunOnceAsync(true, CancellationToken.None);
 
         Assert.Single(_mailbox.SeriesReads);
+    }
+
+    [Fact]
+    public async Task RunOnce_Series_AnswersWithTheChangeKeyItRead()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange(WeeklyEveningSync());
+        _mailbox.ChangeKey = "ck-7";
+
+        await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal([SyncMaster], _mailbox.SeriesAnswered);
+        Assert.Equal(["ck-7"], _mailbox.SeriesChangeKeys);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task RunOnce_SeriesReadWithoutAChangeKey_IsNotAnsweredAsAWhole(string? changeKey)
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange(WeeklyEveningSync());
+        _mailbox.ChangeKey = changeKey;
+
+        await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        AssertAnsweredOneByOne(_mailbox, SyncMaster + "-20261208");
     }
 }

@@ -118,7 +118,8 @@ public sealed class GraphMailbox : IMailbox
                     instances.Add(instance);
                 }
             });
-        return new SeriesRead(GraphInviteMapper.IsStillUnanswered(master), seriesEnd, readTo, instances, allPending);
+        return new SeriesRead(
+            master.ChangeKey, GraphInviteMapper.IsStillUnanswered(master), seriesEnd, readTo, instances, allPending);
     }
 
     private static Instant? SeriesEnd(RecurrenceRange? range)
@@ -216,11 +217,13 @@ public sealed class GraphMailbox : IMailbox
             ct);
 
     public Task<ResponseOutcome> RespondToSeriesAsync(
-        string seriesMasterId, Decision decision, string? message, CancellationToken ct) =>
+        string seriesMasterId, string changeKey, Decision decision, string? message, CancellationToken ct) =>
         CheckThenAnswerAsync(
             seriesMasterId,
             Constants.GraphSeriesCheckFields,
-            GraphInviteMapper.IsStillUnanswered,
+            e => GraphInviteMapper.IsStillUnanswered(e)
+                && !string.IsNullOrEmpty(changeKey)
+                && string.Equals(e.ChangeKey, changeKey, StringComparison.Ordinal),
             decision,
             message,
             ct);

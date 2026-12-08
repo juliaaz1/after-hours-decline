@@ -214,7 +214,7 @@ If one meeting of a series in the next `horizonDays` is in progress, the series 
 
 ### Before each answer
 
-Before it answers an invite, the service reads it again. If the invite was answered, moved, cancelled or changed to or from all-day since the run read it, the service leaves it alone and logs `An invite changed since it was read (answered, moved or cancelled), so it was left alone`. For a series, it reads the series again and leaves it alone if it was answered or cancelled.
+Before it answers an invite, the service reads it again. If the invite was answered, moved, cancelled or changed to or from all-day since the run read it, the service leaves it alone and logs `An invite changed since it was read (answered, moved or cancelled), so it was left alone`. For a series, it reads the series again and leaves it alone if it was answered, cancelled or changed in any way, such as moved, since the run read it. It compares the series' `changeKey`, which Microsoft updates whenever the series changes.
 
 An invite that no longer exists when the service answers it is left alone too, and the log says it was gone. It doesn't count as a failure.
 
@@ -294,8 +294,8 @@ What it reads:
 
 - Your working hours from `/me/mailboxSettings/workingHours`: the days, the start time, the end time and the time zone. It also reads the time in Microsoft's reply for the [Clock check](#clock-check).
 - The events in your calendar from now to `horizonDays` ahead, through `calendarView`. Microsoft Graph returns each event with its default fields, which include the body and the attendees. The service uses only `id`, `createdDateTime`, `subject`, the organizer's address, `start`, `end`, `isAllDay`, `isOrganizer`, `isCancelled`, `responseRequested`, `responseStatus`, `type` and `seriesMasterId`. The subject is used only to match `allow.titleContains`, and the organizer's address only to match `allow.organizers` and `allow.domains`.
-- For a series with meetings to answer, the series' `recurrence`, `start`, `end`, `responseStatus` and `isCancelled`, and its meetings from now until the series ends, up to one year ahead, through `/me/events/{id}/instances`. For those meetings it asks only for the fields listed above. See [Recurring series](#recurring-series).
-- Before each answer, the invite's `responseStatus`, `start`, `end`, `isCancelled` and `isAllDay` again, or the series' `responseStatus` and `isCancelled`. See [Before each answer](#before-each-answer).
+- For a series with meetings to answer, the series' `recurrence`, `start`, `end`, `changeKey`, `responseStatus` and `isCancelled`, and its meetings from now until the series ends, up to one year ahead, through `/me/events/{id}/instances`. For those meetings it asks only for the fields listed above. See [Recurring series](#recurring-series).
+- Before each answer, the invite's `responseStatus`, `start`, `end`, `isCancelled` and `isAllDay` again, or the series' `responseStatus`, `isCancelled` and `changeKey`. See [Before each answer](#before-each-answer).
 
 What it stores on disk, all in the data folder:
 
