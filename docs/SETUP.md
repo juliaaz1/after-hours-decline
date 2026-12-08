@@ -319,7 +319,23 @@ An IT team can register one app for everyone in the company tenant. Each person 
 
 Each person creates their own `AHD_ENCRYPTION_KEY` and signs in with their own account. Each copy of the program answers only invites in the calendar of the account that signed in.
 
-IT can build the program from source with the commands in [Setup](#setup), which use the release build options apart from the version number.
+IT can build the program from source with the commands in [Setup](#setup), which use the release build options apart from the version number, or check a release download as described below.
+
+### Checking a download
+
+Releases after v0.1.0-preview include `SHA256SUMS.txt` and GitHub build provenance attestations. The download files are named `after-hours-decline-<tag>-<rid>.zip` for Windows and `after-hours-decline-<tag>-<rid>.tar.gz` for macOS and Linux. `<tag>` is the release tag and `<rid>` is `win-x64`, `osx-arm64` or `linux-x64`.
+
+To check the attestation with the [GitHub CLI](https://cli.github.com/):
+
+```
+gh attestation verify after-hours-decline-<tag>-win-x64.zip --repo juliaaz1/after-hours-decline
+```
+
+Or compute the file's SHA-256 and compare it with the file's line in `SHA256SUMS.txt`. Upper or lower case doesn't matter.
+
+- PowerShell: `Get-FileHash .\after-hours-decline-<tag>-win-x64.zip -Algorithm SHA256`
+- macOS: `shasum -a 256 after-hours-decline-<tag>-osx-arm64.tar.gz`
+- Linux: `sha256sum after-hours-decline-<tag>-linux-x64.tar.gz`
 
 ## Running it
 
@@ -329,34 +345,146 @@ Only one copy of `run` or `once` runs at a time for each data folder. While one 
 
 ### Single executable
 
-Run `after-hours-decline run` with the environment variables set. To start it at boot, use your system's service tool (Task Scheduler, systemd or similar). There, set `AHD_SETTINGS` and `AHD_DATA_DIR` to absolute paths. The defaults start with `./`, which means the working directory, and under Task Scheduler that is usually `C:\Windows\System32`.
+Run the program with `run` from its folder, with the environment variables set. To start it at boot, use your system's service tool. The examples below set the working folder to the program's folder, so the default `./settings.yaml` and `./data` are found there. You can also set `AHD_SETTINGS` and `AHD_DATA_DIR` to absolute paths. Without either, a service tool may start the program in another folder, for example `C:\Windows\System32` under Task Scheduler.
 
-On Windows with Task Scheduler:
+`AHD_ENCRYPTION_KEY` is a secret. Anyone who can read it and the data folder can use the saved sign-in. Make each file that holds it readable only by its owner.
 
-1. Create a task with the trigger "At log on" (or "At startup").
-2. Add an action that starts `after-hours-decline.exe` with the argument `run`, and set "Start in" to the program's folder.
-3. Set four environment variables for the account the task runs as, for example with `setx`: the two required ones, `AHD_ENCRYPTION_KEY` and `AHD_MS_CLIENT_ID`, plus `AHD_SETTINGS` and `AHD_DATA_DIR` set to full paths. Add `AHD_MS_TENANT` if you need it.
-4. In the task's Settings tab, turn on "If the task fails, restart every" and leave "Stop the task if it runs longer than" off.
+#### Windows Task Scheduler
+
+1. Set the environment variables as user variables for the account that will run the task (see step 2 of [Setup](#setup)). Run `sign-in` once as that account.
+2. Open Task Scheduler and choose Create Task.
+3. On the General tab, choose "Run whether user is logged on or not".
+4. On the Triggers tab, add a trigger: "At startup" or "At log on".
+5. On the Actions tab, add the action "Start a program". Program/script: the full path to `after-hours-decline.exe`. Add arguments: `run`. Start in: the program's folder, for example `C:\after-hours-decline`, without quotes.
+6. On the Conditions tab, clear "Start the task only if the computer is on AC power". It is on by default.
+7. On the Settings tab, clear "Stop the task if it runs longer than". It is on by default and stops the task after 3 days.
+8. Choose OK and enter the account's password.
+
+Task Scheduler doesn't keep the program's log, which goes to standard error. To read the log, end the task and run the program in a terminal. To keep the log in a file, use this action in step 5 instead. Program/script: `cmd.exe`. Add arguments: `/c after-hours-decline.exe run >> "C:\after-hours-decline\ahd.log" 2>&1`. Start in: the program's folder. The file grows by a few lines at each poll.
+
+#### Linux (systemd)
+
+Put the variables in `/etc/after-hours-decline.env`, one per line, and make the file readable only by root with `sudo chmod 600 /etc/after-hours-decline.env`. systemd reads the file before it starts the program. Add `AHD_MS_TENANT` if you need it.
+
+```
+AHD_ENCRYPTION_KEY=<key>
+AHD_MS_CLIENT_ID=<id>
+```
+
+Create `/etc/systemd/system/after-hours-decline.service`. Change the paths and the user name to yours. The user must be able to read and write the data folder.
+
+```
+[Unit]
+Description=after-hours-decline
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=<user>
+WorkingDirectory=/opt/after-hours-decline
+EnvironmentFile=/etc/after-hours-decline.env
+ExecStart=/opt/after-hours-decline/after-hours-decline run
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Start it and read its log:
+
+```
+sudo systemctl daemon-reload
+sudo systemctl enable --now after-hours-decline
+journalctl -u after-hours-decline
+```
+
+#### macOS (launchd)
+
+Create `~/Library/LaunchAgents/local.after-hours-decline.plist`. Change the paths to yours. launchd starts the program when you log in.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>local.after-hours-decline</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/you/after-hours-decline/after-hours-decline</string>
+    <string>run</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/you/after-hours-decline</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>AHD_ENCRYPTION_KEY</key>
+    <string>your-key</string>
+    <key>AHD_MS_CLIENT_ID</key>
+    <string>your-client-id</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardErrorPath</key>
+  <string>/Users/you/after-hours-decline/after-hours-decline.log</string>
+</dict>
+</plist>
+```
+
+The file holds the key, so make it readable only by you and load it:
+
+```
+chmod 600 ~/Library/LaunchAgents/local.after-hours-decline.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.after-hours-decline.plist
+```
+
+The log is written to the `StandardErrorPath` file.
 
 ### Docker
+
+Put the variables in a file, one per line, in the same form as the systemd file above, for example `/path/to/after-hours-decline.env`. Make it readable only by you with `chmod 600 /path/to/after-hours-decline.env`. In the repository folder (see step 1 of [Setup](#setup)), build the image and start the container:
 
 ```
 docker build -t after-hours-decline .
 docker run -d --name after-hours-decline --restart unless-stopped \
   -v /path/to/data:/data \
-  -e AHD_ENCRYPTION_KEY=... \
-  -e AHD_MS_CLIENT_ID=... \
+  --env-file /path/to/after-hours-decline.env \
   after-hours-decline
 ```
 
-The `/data` volume holds `settings.yaml` and the encrypted sign-in file. Sign in on a machine with a browser, then copy `tokens-owner.bin` into that folder. Pass `AHD_MS_TENANT` with `-e` if you need it.
+In PowerShell, end lines with a backtick instead of `\`.
+
+Pass the key with `--env-file`. A key typed after `-e` stays in your shell history. Anyone who can run `docker inspect` on the container can read its variables.
+
+The `/data` volume holds your `settings.yaml` and the files the service writes: `tokens-owner.bin`, `first-run.txt` and `run.lock`. Sign in on a machine with a browser, then copy `tokens-owner.bin` into that folder. Or sign in with a device code in a container: `docker run --rm -it -v /path/to/data:/data --env-file /path/to/after-hours-decline.env after-hours-decline sign-in --device-code`.
 
 On Linux, the data folder you mount must be writable by the container user (`$APP_UID`, usually 1654), for example `chown 1654 /path/to/data`.
 
-Run another command by adding it at the end, for example `docker run --rm -v /path/to/data:/data -e ... after-hours-decline dry-run`.
+Run another command by adding it at the end, for example `docker run --rm -v /path/to/data:/data --env-file /path/to/after-hours-decline.env after-hours-decline dry-run`.
 
 ### If it stops
 
 Nothing breaks. Answers already sent stay, and invites that arrived meanwhile are handled the next time it runs.
 
-If it can't read your working hours or your calendar, it answers nothing for that run and logs why. Logs go to stderr and hold counts, dates and your working hours only, never meeting titles, names or addresses.
+A run answers nothing and logs why when:
+
+- it can't read your working hours or your calendar, for example without a saved sign-in or after the sign-in expired,
+- your Outlook working hours have no working days, or a time zone the service doesn't recognise,
+- the computer clock is more than 5 minutes off (see [Clock check](#clock-check)),
+- it would send more answers than `maxResponsesPerRun` (see [The response cap](#the-response-cap)),
+- none of the calendar items could be read, or the calendar returned more than 50 pages of events. If a busy calendar reaches that limit, lower `horizonDays`.
+
+`once` and `dry-run` then exit with code 1. `run` keeps running and tries again at the next poll. What the log holds is described in [Data and permissions](#data-and-permissions).
+
+### Uninstall
+
+1. Stop the service: end and delete the scheduled task, run `sudo systemctl disable --now after-hours-decline`, run `launchctl bootout gui/$(id -u)/local.after-hours-decline`, or remove the container with `docker rm -f after-hours-decline`.
+2. Delete the data folder (`data` in the program's folder, the folder in `AHD_DATA_DIR`, or the folder you mounted at `/data`), then the program's folder. With Docker, also remove the image with `docker rmi after-hours-decline`.
+3. Remove the service definition and the variables: `/etc/systemd/system/after-hours-decline.service` and `/etc/after-hours-decline.env`, `~/Library/LaunchAgents/local.after-hours-decline.plist`, or the Docker variables file. On Windows, remove each user variable with `[Environment]::SetEnvironmentVariable('AHD_ENCRYPTION_KEY', $null, 'User')`, using each variable's name. On macOS and Linux, remove the `export` lines from your shell profile.
+4. Remove the app's access to your account:
+   - Outlook.com account: [account.live.com/consent/Manage](https://account.live.com/consent/Manage)
+   - Work or school account: an administrator removes the app's permissions in the Microsoft Entra admin center under Enterprise apps > the app > Permissions.
+
+   If you registered the app yourself and nobody else uses it, you can also delete it under App registrations.
+
+Answers already sent stay as they are.
