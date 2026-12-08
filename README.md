@@ -7,7 +7,7 @@
   <img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-3A96DD?style=for-the-badge">
 </p>
 
-<p align="center"><b>A small background service that declines Outlook meeting invites outside your working hours,<br>one occurrence at a time, with a friendly note to the organizer.</b></p>
+<p align="center"><b>A small background service that declines Outlook meeting invites outside your working hours,<br>with a friendly note to the organizer.</b></p>
 
 ---
 
@@ -62,12 +62,12 @@ Invites from people, domains or with words on the `allow` list are never touched
 ## Privacy
 
 - It reads your calendar and working hours through Microsoft Graph with your own sign-in.
-- Nothing is stored except that sign-in, encrypted on disk, and the date it first ran.
+- Nothing is stored except that sign-in, encrypted on disk, the time it first ran and an empty lock file.
 - Its logs hold counts, dates and the working hours it read, never meeting titles, names or email addresses.
 
 ## Getting started
 
-Download it from the [Releases page](https://github.com/juliaaz1/after-hours-decline/releases) for Windows, macOS or Linux (or build it from source), register your own Microsoft Entra app, copy `settings.example.yaml` to `settings.yaml`, sign in once, try `dry-run`, then start the service.
+Download it from the [Releases page](https://github.com/juliaaz1/after-hours-decline/releases) for Windows, a Mac with Apple silicon or Linux (or build it from source), register your own Microsoft Entra app, copy `settings.example.yaml` to `settings.yaml`, sign in once, try `dry-run`, then start the service.
 
 The full steps, including Docker and running it at startup, are in [docs/SETUP.md](docs/SETUP.md).
 
