@@ -14,17 +14,20 @@ action: decline
 # ignore | tentative | decline
 partlyOutside: ignore
 
-# Sent to the organizer with the response. Leave it out to send no message.
+# Sent to the organizer with the response. The same message goes with a decline
+# and with a tentative answer, so write one that fits both.
+# Leave it out to send no message.
 message: "Thanks for the invite. This is outside my working hours, so I can't make it. Could we find a time during my working day?"
 
 # false: only handle invites created after the first run, so old invites are left alone.
 handleExistingInvites: false
 
 # If one run would respond to more than this many invites, it responds to none.
+# A recurring series counts as one.
 maxResponsesPerRun: 20
 
-# Invites that match any entry here are never answered.
+# Invites that match any entry here are never answered. Matching ignores case.
 allow:
-  organizers: []       # email addresses
-  domains: []          # for example example.com
+  organizers: []       # whole email addresses
+  domains: []          # for example example.com; list each subdomain separately
   titleContains: []
