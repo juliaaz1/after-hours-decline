@@ -1,4 +1,5 @@
 using Microsoft.Graph.Models.ODataErrors;
+using Microsoft.Identity.Client;
 
 namespace AfterHoursDecline.Tests;
 
@@ -38,6 +39,32 @@ public sealed class ErrorTextTests
         Assert.Equal(
             "The calendar has more than 50 pages.",
             ErrorText.Describe(new InvalidDataException("The calendar has more than 50 pages.")));
+    }
+
+    [Fact]
+    public void Describe_MsalServiceError_GivesTypeCodeAndAadstsNumberOnly()
+    {
+        var ex = new MsalServiceException(
+            "invalid_grant",
+            "AADSTS50173: The provided grant has expired for owner@example.com. Trace ID: secret-trace");
+
+        Assert.Equal("MsalServiceException invalid_grant AADSTS50173", ErrorText.Describe(ex));
+    }
+
+    [Fact]
+    public void Describe_MsalUiRequiredError_GivesTypeCodeAndAadstsNumber()
+    {
+        var ex = new MsalUiRequiredException("invalid_grant", "AADSTS700082: The refresh token has expired. AADSTS50000: later");
+
+        Assert.Equal("MsalUiRequiredException invalid_grant AADSTS700082", ErrorText.Describe(ex));
+    }
+
+    [Fact]
+    public void Describe_MsalErrorWithoutAadsts_GivesTypeAndCodeOnly()
+    {
+        var ex = new MsalClientException("authentication_canceled", "User canceled for owner@example.com");
+
+        Assert.Equal("MsalClientException authentication_canceled", ErrorText.Describe(ex));
     }
 
     [Fact]

@@ -37,6 +37,7 @@ public static class Constants
     public const string GraphHost = "graph.microsoft.com";
     public const string CalendarsScope = "Calendars.ReadWrite";
     public const string MailboxSettingsScope = "MailboxSettings.Read";
+    public const string AadstsCodePattern = @"AADSTS\d+";
 
     public const string GraphPreferHeader = "Prefer";
     public const string GraphPreferUtc = "outlook.timezone=\"UTC\"";
