@@ -13,7 +13,7 @@ public static class GraphInviteMapper
         && e.Type != EventType.SeriesMaster
         && e.ResponseRequested != false
         && !string.IsNullOrWhiteSpace(e.Organizer?.EmailAddress?.Address)
-        && e.ResponseStatus?.Response is ResponseType.None or ResponseType.NotResponded;
+        && e.ResponseStatus?.Response == ResponseType.NotResponded;
 
     public static Invite? Map(Event e)
     {

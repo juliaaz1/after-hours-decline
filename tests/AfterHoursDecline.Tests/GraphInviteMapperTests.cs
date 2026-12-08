@@ -148,6 +148,15 @@ public sealed class GraphInviteMapperTests
         Assert.True(GraphInviteMapper.IsPendingInvite(e));
     }
 
+    [Fact]
+    public void IsPendingInvite_ResponseNone_IsFalse()
+    {
+        var e = Fixture("timed-1");
+        e.ResponseStatus = new ResponseStatus { Response = ResponseType.None };
+
+        Assert.False(GraphInviteMapper.IsPendingInvite(e));
+    }
+
     [Theory]
     [InlineData(ResponseType.Accepted)]
     [InlineData(ResponseType.TentativelyAccepted)]

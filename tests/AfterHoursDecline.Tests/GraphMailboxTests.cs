@@ -145,7 +145,7 @@ public sealed class GraphMailboxTests
                   "isOrganizer": false,
                   "isCancelled": false,
                   "createdDateTime": "2026-12-05T10:00:00Z",
-                  "responseStatus": { "response": "none" },
+                  "responseStatus": { "response": "notResponded" },
                   "organizer": { "emailAddress": { "address": "pat@example.com" } }
                 }
               ]

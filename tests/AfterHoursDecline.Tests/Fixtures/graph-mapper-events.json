@@ -10,7 +10,7 @@
       "isCancelled": false,
       "type": "singleInstance",
       "createdDateTime": "2026-12-05T10:00:00Z",
-      "responseStatus": { "response": "none" },
+      "responseStatus": { "response": "notResponded" },
       "organizer": { "emailAddress": { "name": "Pat Sample", "address": "pat@example.com" } }
     },
     {
@@ -23,7 +23,7 @@
       "isCancelled": false,
       "type": "singleInstance",
       "createdDateTime": "2026-12-05T10:00:00Z",
-      "responseStatus": { "response": "none" },
+      "responseStatus": { "response": "notResponded" },
       "organizer": { "emailAddress": { "name": "Pat Sample", "address": "pat@example.com" } }
     },
     {
@@ -36,7 +36,7 @@
       "isCancelled": false,
       "type": "singleInstance",
       "createdDateTime": "2026-12-05T10:00:00Z",
-      "responseStatus": { "response": "none" },
+      "responseStatus": { "response": "notResponded" },
       "organizer": { "emailAddress": { "name": "Pat Sample", "address": "pat@example.com" } }
     },
     {
@@ -48,7 +48,7 @@
       "isCancelled": false,
       "type": "singleInstance",
       "createdDateTime": "2026-12-05T10:00:00Z",
-      "responseStatus": { "response": "none" }
+      "responseStatus": { "response": "notResponded" }
     },
     {
       "id": "organizer-without-address",
@@ -60,7 +60,7 @@
       "isCancelled": false,
       "type": "singleInstance",
       "createdDateTime": "2026-12-05T10:00:00Z",
-      "responseStatus": { "response": "none" },
+      "responseStatus": { "response": "notResponded" },
       "organizer": { "emailAddress": { "name": "Pat Sample" } }
     },
     {
@@ -71,7 +71,7 @@
       "isAllDay": false,
       "isOrganizer": false,
       "isCancelled": false,
-      "responseStatus": { "response": "none" }
+      "responseStatus": { "response": "notResponded" }
     },
     {
       "id": "bad-end",
@@ -82,7 +82,7 @@
       "isOrganizer": false,
       "isCancelled": false,
       "createdDateTime": "2026-12-05T10:00:00Z",
-      "responseStatus": { "response": "none" }
+      "responseStatus": { "response": "notResponded" }
     },
     {
       "id": "not-utc",
@@ -93,7 +93,7 @@
       "isOrganizer": false,
       "isCancelled": false,
       "createdDateTime": "2026-12-05T10:00:00Z",
-      "responseStatus": { "response": "none" }
+      "responseStatus": { "response": "notResponded" }
     },
     {
       "subject": "Missing id",
@@ -103,7 +103,7 @@
       "isOrganizer": false,
       "isCancelled": false,
       "createdDateTime": "2026-12-05T10:00:00Z",
-      "responseStatus": { "response": "none" }
+      "responseStatus": { "response": "notResponded" }
     }
   ]
 }

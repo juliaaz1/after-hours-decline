@@ -24,7 +24,7 @@
       "isCancelled": false,
       "type": "singleInstance",
       "createdDateTime": "2026-12-05T10:00:00Z",
-      "responseStatus": { "response": "none", "time": "0001-01-01T00:00:00Z" },
+      "responseStatus": { "response": "notResponded", "time": "0001-01-01T00:00:00Z" },
       "organizer": { "emailAddress": { "name": "Pat Sample", "address": "pat@example.com" } }
     },
     {
@@ -37,7 +37,7 @@
       "isCancelled": false,
       "type": "singleInstance",
       "createdDateTime": "2026-12-05T10:00:00Z",
-      "responseStatus": { "response": "none", "time": "0001-01-01T00:00:00Z" },
+      "responseStatus": { "response": "notResponded", "time": "0001-01-01T00:00:00Z" },
       "organizer": { "emailAddress": { "name": "Pat Sample", "address": "pat@example.com" } }
     }
   ]
