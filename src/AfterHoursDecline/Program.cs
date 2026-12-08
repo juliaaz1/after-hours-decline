@@ -6,7 +6,6 @@ using AfterHoursDecline.Graph;
 using AfterHoursDecline.Running;
 using AfterHoursDecline.Settings;
 using Microsoft.Extensions.Logging;
-using Microsoft.Graph;
 using NodaTime;
 using Constants = AfterHoursDecline.Constants;
 
@@ -106,7 +105,7 @@ catch (Exception ex)
 
 IRunner CreateRunner(DeclineSettings settings, MicrosoftSignIn signIn, string dataDir)
 {
-    var client = new GraphServiceClient(signIn.CreateAuthProvider());
+    var client = new GraphClient(GraphClient.CreateHttpClient(signIn.CreateTokenProvider()));
     var mailbox = new GraphMailbox(client, signIn.ReadAccountIdAsync, loggerFactory.CreateLogger<GraphMailbox>());
     return new DeclineRunner(
         mailbox,

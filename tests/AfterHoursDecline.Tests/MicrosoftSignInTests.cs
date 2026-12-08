@@ -3,7 +3,6 @@ using AfterHoursDecline.Auth;
 using AfterHoursDecline.Running;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Identity.Client;
-using Microsoft.Kiota.Abstractions.Authentication;
 
 namespace AfterHoursDecline.Tests;
 
@@ -158,10 +157,10 @@ public sealed class MicrosoftSignInTests : IDisposable
     public async Task AuthProvider_OnlyGivesTokensForGraphOverHttps()
     {
         var signIn = new MicrosoftSignIn(NullLogger<MicrosoftSignIn>.Instance, _ => null);
-        var provider = Assert.IsType<BaseBearerTokenAuthenticationProvider>(signIn.CreateAuthProvider());
-        var tokens = provider.AccessTokenProvider;
+        var tokens = signIn.CreateTokenProvider();
 
-        Assert.Equal(["graph.microsoft.com"], tokens.AllowedHostsValidator.AllowedHosts);
+        Assert.Equal(["graph.microsoft.com"], tokens.AllowedHosts);
+        Assert.Equal(string.Empty, await tokens.GetAuthorizationTokenAsync(new Uri("https://graph.microsoft.com.example.com/v1.0/me/events")));
         Assert.Equal(string.Empty, await tokens.GetAuthorizationTokenAsync(new Uri("https://example.com/v1.0/me/events")));
         Assert.Equal(string.Empty, await tokens.GetAuthorizationTokenAsync(new Uri("http://graph.microsoft.com/v1.0/me/events")));
         await Assert.ThrowsAsync<DeclineConfigurationException>(() =>

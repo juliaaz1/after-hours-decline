@@ -26,11 +26,15 @@ public sealed class FakeHttpHandler(Func<HttpRequestMessage, string?, FakeRespon
             message.Content = new StringContent(response.Json, Encoding.UTF8, "application/json");
         }
         message.Headers.Date = response.Date;
+        if (response.RetryAfter is not null)
+        {
+            message.Headers.TryAddWithoutValidation("Retry-After", response.RetryAfter);
+        }
         return message;
     }
 }
 
-public sealed record FakeResponse(HttpStatusCode Status, string? Json, DateTimeOffset? Date = null)
+public sealed record FakeResponse(HttpStatusCode Status, string? Json, DateTimeOffset? Date = null, string? RetryAfter = null)
 {
     public static FakeResponse Ok(string json) => new(HttpStatusCode.OK, json);
 

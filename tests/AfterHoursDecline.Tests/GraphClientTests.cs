@@ -1,0 +1,256 @@
+using System.Net;
+using AfterHoursDecline.Graph;
+
+namespace AfterHoursDecline.Tests;
+
+public sealed class GraphClientTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 7, 17, 0, 0, TimeSpan.Zero);
+
+    private const string EmptyPage = """{ "value": [] }""";
+    private const string Unavailable = """{ "error": { "code": "ServiceUnavailable", "message": "Try later." } }""";
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private sealed record ClientUnderTest(GraphClient Client, FakeHttpHandler Handler, List<TimeSpan> Delays);
+
+    private static ClientUnderTest Create(Func<int, FakeResponse> respond, IAccessTokenProvider? tokens = null)
+    {
+        var count = 0;
+        var handler = new FakeHttpHandler((_, _) => respond(++count));
+        var delays = new List<TimeSpan>();
+        var http = GraphClient.CreateHttpClient(
+            tokens ?? new FakeTokenProvider(),
+            handler,
+            new FixedTime(Now),
+            (wait, _) =>
+            {
+                delays.Add(wait);
+                return Task.CompletedTask;
+            });
+        return new ClientUnderTest(new GraphClient(http), handler, delays);
+    }
+
+    private static Task<GraphResponse<EventCollectionResponse>> ReadPage(GraphClient client, string url = "me/calendarView") =>
+        client.GetInUtcAsync(url, GraphJsonContext.Default.EventCollectionResponse, CancellationToken.None);
+
+    private static string Header(RecordedRequest request, string name) => string.Join(",", request.Headers[name]);
+
+    [Fact]
+    public async Task Get_SendsJsonAcceptNoCacheRequestIdAndBearerToken()
+    {
+        var (client, handler, _) = Create(_ => FakeResponse.Ok(EmptyPage));
+
+        await ReadPage(client);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(new Uri("https://graph.microsoft.com/v1.0/me/calendarView"), request.Url);
+        Assert.Equal("application/json", Header(request, "Accept"));
+        Assert.Contains("no-store", Header(request, "Cache-Control"));
+        Assert.Contains("no-cache", Header(request, "Cache-Control"));
+        Assert.True(Guid.TryParse(Header(request, "client-request-id"), out _));
+        Assert.Equal("after-hours-decline", Header(request, "User-Agent"));
+        Assert.Equal("Bearer test-token", Header(request, "Authorization"));
+        Assert.Equal("outlook.timezone=\"UTC\"", Header(request, "Prefer"));
+    }
+
+    [Fact]
+    public async Task Get_WithoutUtc_SendsNoPreferHeader()
+    {
+        var (client, handler, _) = Create(_ => FakeResponse.Ok("{}"));
+
+        await client.GetAsync("me/mailboxSettings/workingHours", GraphJsonContext.Default.MailboxWorkingHours, CancellationToken.None);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(new Uri("https://graph.microsoft.com/v1.0/me/mailboxSettings/workingHours"), request.Url);
+        Assert.False(request.Headers.ContainsKey("Prefer"));
+    }
+
+    [Fact]
+    public async Task Get_AbsoluteLink_IsUsedAsGiven()
+    {
+        var (client, handler, _) = Create(_ => FakeResponse.Ok(EmptyPage));
+
+        await ReadPage(client, "https://graph.microsoft.com/v1.0/me/calendarView?$skiptoken=p2");
+
+        Assert.Equal("https://graph.microsoft.com/v1.0/me/calendarView?$skiptoken=p2", Assert.Single(handler.Requests).Url.ToString());
+    }
+
+    [Fact]
+    public async Task Get_EmptyToken_SendsNoAuthorizationHeader()
+    {
+        var (client, handler, _) = Create(_ => FakeResponse.Ok(EmptyPage), new FakeTokenProvider(_ => string.Empty));
+
+        await ReadPage(client);
+
+        Assert.False(Assert.Single(handler.Requests).Headers.ContainsKey("Authorization"));
+    }
+
+    [Fact]
+    public async Task Get_TokenFails_ThrowsThatErrorAndSendsNothing()
+    {
+        var (client, handler, _) = Create(
+            _ => FakeResponse.Ok(EmptyPage),
+            new FakeTokenProvider(_ => throw new DeclineConfigurationException("Run: sign-in")));
+
+        var ex = await Assert.ThrowsAsync<DeclineConfigurationException>(() => ReadPage(client));
+
+        Assert.Equal("Run: sign-in", ex.Message);
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task Get_EmptyBody_ReturnsNoValue()
+    {
+        var (client, _, _) = Create(_ => new FakeResponse(HttpStatusCode.NoContent, null));
+
+        var response = await ReadPage(client);
+
+        Assert.Null(response.Value);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.GatewayTimeout)]
+    public async Task Get_RetryableStatus_WaitsRetryAfterSecondsThenSendsAgain(HttpStatusCode status)
+    {
+        var (client, handler, delays) = Create(n => n == 1
+            ? new FakeResponse(status, Unavailable, RetryAfter: "2")
+            : FakeResponse.Ok(EmptyPage));
+
+        var response = await ReadPage(client);
+
+        Assert.NotNull(response.Value);
+        Assert.Equal([TimeSpan.FromSeconds(2)], delays);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.False(handler.Requests[0].Headers.ContainsKey("Retry-Attempt"));
+        Assert.Equal("1", Header(handler.Requests[1], "Retry-Attempt"));
+        Assert.Equal(Header(handler.Requests[0], "client-request-id"), Header(handler.Requests[1], "client-request-id"));
+        Assert.Equal(handler.Requests[0].Url, handler.Requests[1].Url);
+    }
+
+    [Fact]
+    public async Task Get_StillUnavailableWithoutRetryAfter_RetriesThreeTimesWithDoublingWaitsThenThrows()
+    {
+        var (client, handler, delays) = Create(_ => new FakeResponse(HttpStatusCode.ServiceUnavailable, Unavailable));
+
+        var ex = await Assert.ThrowsAsync<ODataError>(() => ReadPage(client));
+
+        Assert.Equal(503, ex.ResponseStatusCode);
+        Assert.Equal("ServiceUnavailable", ex.Error?.Code);
+        Assert.Equal([TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(12)], delays);
+        Assert.Equal(4, handler.Requests.Count);
+        Assert.Equal(["1", "2", "3"], handler.Requests.Skip(1).Select(r => Header(r, "Retry-Attempt")));
+    }
+
+    [Theory]
+    [InlineData("Mon, 07 Dec 2026 17:00:30 GMT", 30)]
+    [InlineData("Mon, 07 Dec 2026 16:59:00 GMT", 0)]
+    [InlineData("1000", 180)]
+    [InlineData("0", 0)]
+    [InlineData("soon", 3)]
+    public async Task Get_RetryAfterDateOrLargeOrUnreadable_WaitsWithinLimits(string retryAfter, int seconds)
+    {
+        var (client, _, delays) = Create(n => n == 1
+            ? new FakeResponse(HttpStatusCode.TooManyRequests, Unavailable, RetryAfter: retryAfter)
+            : FakeResponse.Ok(EmptyPage));
+
+        await ReadPage(client);
+
+        Assert.Equal([TimeSpan.FromSeconds(seconds)], delays);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.BadGateway)]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task Get_OtherErrorStatus_IsNotRetried(HttpStatusCode status)
+    {
+        var (client, handler, delays) = Create(_ => new FakeResponse(status, Unavailable));
+
+        var ex = await Assert.ThrowsAsync<ODataError>(() => ReadPage(client));
+
+        Assert.Equal((int)status, ex.ResponseStatusCode);
+        Assert.Single(handler.Requests);
+        Assert.Empty(delays);
+    }
+
+    [Fact]
+    public async Task Post_RetryableStatus_SendsTheSameBodyAgain()
+    {
+        var (client, handler, _) = Create(n => n == 1
+            ? new FakeResponse(HttpStatusCode.ServiceUnavailable, Unavailable, RetryAfter: "0")
+            : FakeResponse.Accepted());
+
+        await client.PostAsync(
+            "me/events/evt-1/decline",
+            new AnswerBody { Comment = "Outside my hours.", SendResponse = true },
+            GraphJsonContext.Default.AnswerBody,
+            CancellationToken.None);
+
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.All(handler.Requests, r =>
+        {
+            Assert.Equal(HttpMethod.Post, r.Method);
+            Assert.Equal("""{"Comment":"Outside my hours.","SendResponse":true}""", r.Body);
+        });
+    }
+
+    [Fact]
+    public async Task Post_WritesPascalCaseBodyAsPlainJsonAndOmitsEmptyComment()
+    {
+        string? contentType = null;
+        var handler = new FakeHttpHandler((request, _) =>
+        {
+            contentType = request.Content?.Headers.ContentType?.ToString();
+            return FakeResponse.Accepted();
+        });
+        var client = new GraphClient(new HttpClient(handler));
+
+        await client.PostAsync(
+            "me/events/evt-1/tentativelyAccept",
+            new AnswerBody { SendResponse = true },
+            GraphJsonContext.Default.AnswerBody,
+            CancellationToken.None);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("https://graph.microsoft.com/v1.0/me/events/evt-1/tentativelyAccept", request.Url.ToString());
+        Assert.Equal("""{"SendResponse":true}""", request.Body);
+        Assert.Equal("application/json", contentType);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("<html>Bad gateway</html>")]
+    [InlineData("{}")]
+    public async Task Get_ErrorWithoutReadableBody_ThrowsODataErrorWithStatusOnly(string? body)
+    {
+        var (client, _, _) = Create(_ => new FakeResponse(HttpStatusCode.InternalServerError, body));
+
+        var ex = await Assert.ThrowsAsync<ODataError>(() => ReadPage(client));
+
+        Assert.Equal(500, ex.ResponseStatusCode);
+        Assert.Null(ex.Error);
+        Assert.Equal("ODataError 500", ErrorText.Describe(ex));
+    }
+
+    [Fact]
+    public async Task Get_ErrorBody_GivesCodeAndMessage()
+    {
+        var (client, _, _) = Create(_ => new FakeResponse(
+            HttpStatusCode.NotFound, """{ "error": { "code": "ErrorItemNotFound", "message": "Not found." } }"""));
+
+        var ex = await Assert.ThrowsAsync<ODataError>(() => ReadPage(client));
+
+        Assert.Equal(404, ex.ResponseStatusCode);
+        Assert.Equal("ErrorItemNotFound", ex.Error?.Code);
+        Assert.Equal("Not found.", ex.Error?.Message);
+        Assert.DoesNotContain("Not found.", ex.Message);
+    }
+}

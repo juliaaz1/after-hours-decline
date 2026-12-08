@@ -1,8 +1,8 @@
+using AfterHoursDecline.Graph;
 using AfterHoursDecline.Running;
 using AfterHoursDecline.Security;
 using Microsoft.Extensions.Logging;
 using Microsoft.Identity.Client;
-using Microsoft.Kiota.Abstractions.Authentication;
 
 namespace AfterHoursDecline.Auth;
 
@@ -93,8 +93,7 @@ public sealed class MicrosoftSignIn
         }
     }
 
-    public IAuthenticationProvider CreateAuthProvider() =>
-        new BaseBearerTokenAuthenticationProvider(new MsalAccessTokenProvider(_app, Scopes));
+    public IAccessTokenProvider CreateTokenProvider() => new MsalAccessTokenProvider(_app, Scopes);
 
     public async Task<string> ReadAccountIdAsync()
     {
@@ -133,14 +132,12 @@ public sealed class MicrosoftSignIn
     private sealed class MsalAccessTokenProvider(Lazy<IPublicClientApplication> lazyApp, string[] scopes)
         : IAccessTokenProvider
     {
-        public AllowedHostsValidator AllowedHostsValidator { get; } = new([Constants.GraphHost]);
+        public IReadOnlyCollection<string> AllowedHosts { get; } = [Constants.GraphHost];
 
-        public async Task<string> GetAuthorizationTokenAsync(
-            Uri uri,
-            Dictionary<string, object>? additionalAuthenticationContext = null,
-            CancellationToken cancellationToken = default)
+        public async Task<string> GetAuthorizationTokenAsync(Uri uri, CancellationToken ct = default)
         {
-            if (uri.Scheme != Uri.UriSchemeHttps || !AllowedHostsValidator.IsUrlHostValid(uri))
+            if (uri.Scheme != Uri.UriSchemeHttps
+                || !AllowedHosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase))
             {
                 return string.Empty;
             }
@@ -148,7 +145,7 @@ public sealed class MicrosoftSignIn
             var account = await CachedAccountAsync(app);
             try
             {
-                var result = await app.AcquireTokenSilent(scopes, account).ExecuteAsync(cancellationToken);
+                var result = await app.AcquireTokenSilent(scopes, account).ExecuteAsync(ct);
                 return result.AccessToken;
             }
             catch (MsalUiRequiredException ex)

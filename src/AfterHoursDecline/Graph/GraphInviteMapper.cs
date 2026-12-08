@@ -1,5 +1,4 @@
 using AfterHoursDecline.Deciding;
-using Microsoft.Graph.Models;
 using NodaTime;
 using NodaTime.Text;
 

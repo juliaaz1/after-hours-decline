@@ -3,8 +3,6 @@ using AfterHoursDecline.Deciding;
 using AfterHoursDecline.Graph;
 using AfterHoursDecline.Hours;
 using AfterHoursDecline.Settings;
-using Microsoft.Graph.Models;
-using Microsoft.Kiota.Serialization.Json;
 using NodaTime;
 
 namespace AfterHoursDecline.Tests;
@@ -23,8 +21,7 @@ public sealed class GraphInviteMapperTests
     private static Event Fixture(string id)
     {
         var json = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "graph-mapper-events.json"));
-        using var document = JsonDocument.Parse(json);
-        var page = new JsonParseNode(document.RootElement.Clone()).GetObjectValue(EventCollectionResponse.CreateFromDiscriminatorValue)!;
+        var page = JsonSerializer.Deserialize(json, GraphJsonContext.Default.EventCollectionResponse)!;
         return page.Value!.Single(e => e.Id == id || (id.Length == 0 && e.Id is null));
     }
 

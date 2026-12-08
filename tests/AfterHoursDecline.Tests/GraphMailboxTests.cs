@@ -4,9 +4,6 @@ using AfterHoursDecline.Deciding;
 using AfterHoursDecline.Graph;
 using AfterHoursDecline.Running;
 using AfterHoursDecline.Settings;
-using Microsoft.Graph;
-using Microsoft.Graph.Models.ODataErrors;
-using Microsoft.Kiota.Abstractions.Authentication;
 using NodaTime;
 using NodaTime.Testing;
 
@@ -29,7 +26,7 @@ public sealed class GraphMailboxTests
             : FakeResponse.Ok(request.RequestUri.Query.Contains("skiptoken")
                 ? Fixture("graph-invites-page2.json")
                 : Fixture("graph-invites-page1.json"))));
-        var client = new GraphServiceClient(new HttpClient(handler), new AnonymousAuthenticationProvider());
+        var client = new GraphClient(new HttpClient(handler));
         var logger = new CapturingLogger<GraphMailbox>();
         return new MailboxUnderTest(new GraphMailbox(client, () => Task.FromResult(AccountId), logger), handler, logger);
     }
@@ -330,9 +327,8 @@ public sealed class GraphMailboxTests
 
     private static GraphMailbox CreateWithGraphMiddleware(FakeHttpHandler handler) =>
         new(
-            new GraphServiceClient(
-                GraphClientFactory.Create(finalHandler: handler),
-                new AnonymousAuthenticationProvider()),
+            new GraphClient(GraphClient.CreateHttpClient(
+                new FakeTokenProvider(), handler, TimeProvider.System, (_, _) => Task.CompletedTask)),
             () => Task.FromResult(AccountId),
             new CapturingLogger<GraphMailbox>());
 
@@ -382,6 +378,29 @@ public sealed class GraphMailboxTests
         var ex = await Assert.ThrowsAsync<DeclineConfigurationException>(() =>
             mailbox.ReadWorkingHoursAsync(CancellationToken.None));
         Assert.Contains("working hours in Outlook", ex.Message);
+    }
+
+    [Fact]
+    public async Task ReadWorkingHours_UnreadableTime_TellsOwnerToSetWorkingHoursInOutlook()
+    {
+        var (mailbox, _, _) = Create((_, _) => WorkingHoursJson(
+            """{ "daysOfWeek": ["monday"], "startTime": "08:00:00.0000000", "endTime": "25:00:00", "timeZone": { "name": "UTC" } }"""));
+
+        var ex = await Assert.ThrowsAsync<DeclineConfigurationException>(() =>
+            mailbox.ReadWorkingHoursAsync(CancellationToken.None));
+        Assert.Contains("working hours in Outlook", ex.Message);
+    }
+
+    [Fact]
+    public async Task ReadWorkingHours_UnknownDay_IsLeftOut()
+    {
+        var (mailbox, _, _) = Create((_, _) => WorkingHoursJson(
+            """{ "daysOfWeek": ["monday", "funday"], "startTime": "08:00:00.0000000", "endTime": "17:00:00.0000000", "timeZone": { "name": "UTC" } }"""));
+
+        var hours = (await mailbox.ReadWorkingHoursAsync(CancellationToken.None)).Hours;
+
+        Assert.Equal([IsoDayOfWeek.Monday], hours.Days);
+        Assert.Equal(new LocalTime(8, 0), hours.Start);
     }
 
     [Fact]

@@ -3,16 +3,7 @@ using AfterHoursDecline.Deciding;
 using AfterHoursDecline.Hours;
 using AfterHoursDecline.Running;
 using Microsoft.Extensions.Logging;
-using Microsoft.Graph;
-using Microsoft.Graph.Me.Events.Item.Decline;
-using Microsoft.Graph.Me.Events.Item.TentativelyAccept;
-using Microsoft.Graph.Models;
-using Microsoft.Graph.Models.ODataErrors;
-using Microsoft.Kiota.Abstractions;
-using Microsoft.Kiota.Abstractions.Serialization;
-using Microsoft.Kiota.Http.HttpClientLibrary.Middleware.Options;
 using NodaTime;
-using GraphWorkingHours = Microsoft.Graph.Models.WorkingHours;
 using OwnerHours = AfterHoursDecline.Hours.WorkingHours;
 
 namespace AfterHoursDecline.Graph;
@@ -22,16 +13,11 @@ public sealed class GraphMailbox : IMailbox
     private const string SetWorkingHoursMessage =
         "Your Outlook working hours aren't set. Set your working hours in Outlook (days, start and end time), then run again.";
 
-    private static readonly Dictionary<string, ParsableFactory<IParsable>> ErrorMapping = new()
-    {
-        [Constants.GraphErrorMappingKey] = ODataError.CreateFromDiscriminatorValue
-    };
-
-    private readonly GraphServiceClient _client;
+    private readonly GraphClient _client;
     private readonly Func<Task<string>> _readAccountId;
     private readonly ILogger<GraphMailbox> _logger;
 
-    public GraphMailbox(GraphServiceClient client, Func<Task<string>> readAccountId, ILogger<GraphMailbox> logger)
+    public GraphMailbox(GraphClient client, Func<Task<string>> readAccountId, ILogger<GraphMailbox> logger)
     {
         _client = client;
         _readAccountId = readAccountId;
@@ -51,17 +37,11 @@ public sealed class GraphMailbox : IMailbox
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
         var total = 0;
         var skipped = 0;
-        var page = await _client.Me.CalendarView.GetAsync(request =>
-        {
-            request.QueryParameters.StartDateTime = FormatUtc(from);
-            request.QueryParameters.EndDateTime = FormatUtc(to);
-            request.QueryParameters.Top = Constants.GraphPageSize;
-            AddReadHeaders(request.Headers);
-        }, ct);
+        var firstPage = Constants.GraphCalendarViewPath + Query(WindowQuery(from, to), TopQuery());
 
         await ForEachEventAsync(
-            page,
-            nextLink => _client.Me.CalendarView.WithUrl(nextLink).GetAsync(request => AddReadHeaders(request.Headers), ct),
+            firstPage,
+            ct,
             e =>
             {
                 total++;
@@ -91,26 +71,18 @@ public sealed class GraphMailbox : IMailbox
 
     public async Task<SeriesRead> ReadSeriesAsync(string seriesMasterId, Instant from, Instant to, CancellationToken ct)
     {
-        var master = await _client.Me.Events[seriesMasterId].GetAsync(request =>
-        {
-            request.QueryParameters.Select = Constants.GraphSeriesMasterFields;
-            AddReadHeaders(request.Headers);
-        }, ct) ?? throw new InvalidDataException("The recurring series could not be read.");
+        var master = (await _client.GetInUtcAsync(
+            EventPath(seriesMasterId) + Query(SelectQuery(Constants.GraphSeriesMasterFields)),
+            GraphJsonContext.Default.Event,
+            ct)).Value ?? throw new InvalidDataException("The recurring series could not be read.");
 
         var instances = new List<Invite>();
         var allPending = true;
-        var page = await _client.Me.Events[seriesMasterId].Instances.GetAsync(request =>
-        {
-            request.QueryParameters.StartDateTime = FormatUtc(from);
-            request.QueryParameters.EndDateTime = FormatUtc(to);
-            request.QueryParameters.Top = Constants.GraphPageSize;
-            request.QueryParameters.Select = Constants.GraphSeriesInstanceFields;
-            AddReadHeaders(request.Headers);
-        }, ct);
+        var firstPage = EventPath(seriesMasterId) + Constants.GraphInstancesSegment
+            + Query(WindowQuery(from, to), SelectQuery(Constants.GraphSeriesInstanceFields), TopQuery());
         await ForEachEventAsync(
-            page,
-            nextLink => _client.Me.Events[seriesMasterId].Instances.WithUrl(nextLink)
-                .GetAsync(request => AddReadHeaders(request.Headers), ct),
+            firstPage,
+            ct,
             e =>
             {
                 var instance = GraphInviteMapper.Map(e);
@@ -126,11 +98,11 @@ public sealed class GraphMailbox : IMailbox
         return new SeriesRead(master.ChangeKey, GraphInviteMapper.IsStillUnanswered(master), instances, allPending);
     }
 
-    private static async Task ForEachEventAsync(
-        EventCollectionResponse? page, Func<string, Task<EventCollectionResponse?>> nextPage, Action<Event> each)
+    private async Task ForEachEventAsync(string firstPage, CancellationToken ct, Action<Event> each)
     {
         var seenLinks = new HashSet<string>(StringComparer.Ordinal);
         var pages = 1;
+        var page = await ReadPageAsync(firstPage, ct);
         while (page is not null)
         {
             foreach (var e in page.Value ?? [])
@@ -151,52 +123,45 @@ public sealed class GraphMailbox : IMailbox
                 throw new InvalidDataException($"The calendar has more than {Constants.GraphMaxPages} pages.");
             }
             pages++;
-            page = await nextPage(nextLink);
+            page = await ReadPageAsync(nextLink, ct);
         }
     }
 
+    private async Task<EventCollectionResponse?> ReadPageAsync(string url, CancellationToken ct) =>
+        (await _client.GetInUtcAsync(url, GraphJsonContext.Default.EventCollectionResponse, ct)).Value;
+
     public async Task<MailboxHours> ReadWorkingHoursAsync(CancellationToken ct)
     {
-        var request = new RequestInformation
-        {
-            HttpMethod = Method.GET,
-            UrlTemplate = Constants.GraphWorkingHoursUrlTemplate
-        };
-        request.Headers.TryAdd(Constants.GraphAcceptHeader, Constants.GraphJsonContentType);
-        var inspection = new HeadersInspectionHandlerOption { InspectResponseHeaders = true };
-        request.AddRequestOptions([inspection]);
-        var hours = await _client.RequestAdapter.SendAsync(
-            request, GraphWorkingHours.CreateFromDiscriminatorValue, ErrorMapping, ct);
+        var response = await _client.GetAsync(
+            Constants.GraphWorkingHoursPath, GraphJsonContext.Default.MailboxWorkingHours, ct);
+        var hours = response.Value;
 
         var days = (hours?.DaysOfWeek ?? [])
             .Where(d => d is not null)
             .Select(d => ToIsoDay(d!.Value))
             .ToHashSet();
-        if (days.Count == 0 || hours?.StartTime is not { } start || hours.EndTime is not { } end)
+        if (days.Count == 0 || ParseTime(hours?.StartTime) is not { } start || ParseTime(hours?.EndTime) is not { } end)
         {
             throw new DeclineConfigurationException(SetWorkingHoursMessage);
         }
-        var zone = WindowsZoneMapper.Resolve(hours.TimeZone?.Name ?? string.Empty);
-        var ownerHours = new OwnerHours(
-            days,
-            new LocalTime(start.Hour, start.Minute, start.Second),
-            new LocalTime(end.Hour, end.Minute, end.Second),
-            zone);
-        return new MailboxHours(ownerHours, ServerTime(inspection.ResponseHeaders));
+        var zone = WindowsZoneMapper.Resolve(hours?.TimeZone?.Name ?? string.Empty);
+        var ownerHours = new OwnerHours(days, start, end, zone);
+        return new MailboxHours(ownerHours, ServerTime(response.Date));
     }
 
-    private static Instant? ServerTime(RequestHeaders headers)
+    private static LocalTime? ParseTime(string? value) =>
+        DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
+            ? new LocalTime(time.Hour, time.Minute, time.Second)
+            : null;
+
+    private static Instant? ServerTime(string? date)
     {
-        if (!headers.TryGetValue(Constants.GraphDateHeader, out var values))
-        {
-            return null;
-        }
         var parsed = DateTimeOffset.TryParse(
-            values.FirstOrDefault(),
+            date,
             CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal,
-            out var date);
-        return parsed ? Instant.FromDateTimeOffset(date) : null;
+            out var value);
+        return parsed ? Instant.FromDateTimeOffset(value) : null;
     }
 
     public Task<ResponseOutcome> RespondAsync(Invite invite, Decision decision, string? message, CancellationToken ct) =>
@@ -234,11 +199,10 @@ public sealed class GraphMailbox : IMailbox
         }
         try
         {
-            var current = await _client.Me.Events[eventId].GetAsync(request =>
-            {
-                request.QueryParameters.Select = checkFields;
-                AddReadHeaders(request.Headers);
-            }, ct);
+            var current = (await _client.GetInUtcAsync(
+                EventPath(eventId) + Query(SelectQuery(checkFields)),
+                GraphJsonContext.Default.Event,
+                ct)).Value;
             if (current is null || !stillToAnswer(current))
             {
                 return ResponseOutcome.Changed;
@@ -254,46 +218,46 @@ public sealed class GraphMailbox : IMailbox
         }
     }
 
-    private async Task PostAnswerAsync(string eventId, Decision decision, string? message, CancellationToken ct)
+    private Task PostAnswerAsync(string eventId, Decision decision, string? message, CancellationToken ct)
     {
-        var comment = string.IsNullOrWhiteSpace(message) ? null : message;
-        switch (decision)
+        var action = decision switch
         {
-            case Decision.Decline:
-                var decline = new DeclinePostRequestBody { SendResponse = true };
-                if (comment is not null)
-                {
-                    decline.Comment = comment;
-                }
-                await _client.Me.Events[eventId].Decline.PostAsync(decline, cancellationToken: ct);
-                break;
-            case Decision.Tentative:
-                var tentative = new TentativelyAcceptPostRequestBody { SendResponse = true };
-                if (comment is not null)
-                {
-                    tentative.Comment = comment;
-                }
-                await _client.Me.Events[eventId].TentativelyAccept.PostAsync(tentative, cancellationToken: ct);
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(decision), decision, null);
-        }
+            Decision.Decline => Constants.GraphDeclineSegment,
+            Decision.Tentative => Constants.GraphTentativeSegment,
+            _ => throw new ArgumentOutOfRangeException(nameof(decision), decision, null)
+        };
+        var body = new AnswerBody
+        {
+            Comment = string.IsNullOrWhiteSpace(message) ? null : message,
+            SendResponse = true
+        };
+        return _client.PostAsync(EventPath(eventId) + action, body, GraphJsonContext.Default.AnswerBody, ct);
     }
 
-    private static IsoDayOfWeek ToIsoDay(DayOfWeekObject day) => day switch
+    private static IsoDayOfWeek ToIsoDay(GraphDayOfWeek day) => day switch
     {
-        DayOfWeekObject.Monday => IsoDayOfWeek.Monday,
-        DayOfWeekObject.Tuesday => IsoDayOfWeek.Tuesday,
-        DayOfWeekObject.Wednesday => IsoDayOfWeek.Wednesday,
-        DayOfWeekObject.Thursday => IsoDayOfWeek.Thursday,
-        DayOfWeekObject.Friday => IsoDayOfWeek.Friday,
-        DayOfWeekObject.Saturday => IsoDayOfWeek.Saturday,
-        DayOfWeekObject.Sunday => IsoDayOfWeek.Sunday,
+        GraphDayOfWeek.Monday => IsoDayOfWeek.Monday,
+        GraphDayOfWeek.Tuesday => IsoDayOfWeek.Tuesday,
+        GraphDayOfWeek.Wednesday => IsoDayOfWeek.Wednesday,
+        GraphDayOfWeek.Thursday => IsoDayOfWeek.Thursday,
+        GraphDayOfWeek.Friday => IsoDayOfWeek.Friday,
+        GraphDayOfWeek.Saturday => IsoDayOfWeek.Saturday,
+        GraphDayOfWeek.Sunday => IsoDayOfWeek.Sunday,
         _ => throw new ArgumentOutOfRangeException(nameof(day), day, null)
     };
 
-    private static void AddReadHeaders(RequestHeaders headers) =>
-        headers.Add(Constants.GraphPreferHeader, Constants.GraphPreferUtc);
+    private static string EventPath(string eventId) => Constants.GraphEventsPath + Uri.EscapeDataString(eventId);
+
+    private static string Query(params string[] parts) => "?" + string.Join('&', parts);
+
+    private static string WindowQuery(Instant from, Instant to) =>
+        $"{Constants.GraphEndDateTimeParam}={Uri.EscapeDataString(FormatUtc(to))}"
+        + $"&{Constants.GraphStartDateTimeParam}={Uri.EscapeDataString(FormatUtc(from))}";
+
+    private static string SelectQuery(string[] fields) =>
+        $"{Constants.GraphSelectParam}={string.Join(',', fields.Select(Uri.EscapeDataString))}";
+
+    private static string TopQuery() => $"{Constants.GraphTopParam}={Constants.GraphPageSize}";
 
     private static string FormatUtc(Instant instant) =>
         instant.ToDateTimeUtc().ToString(Constants.GraphDateTimeFormat, CultureInfo.InvariantCulture);

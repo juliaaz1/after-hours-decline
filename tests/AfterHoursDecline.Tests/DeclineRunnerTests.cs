@@ -1,9 +1,9 @@
 using AfterHoursDecline.Deciding;
+using AfterHoursDecline.Graph;
 using AfterHoursDecline.Hours;
 using AfterHoursDecline.Running;
 using AfterHoursDecline.Settings;
 using Microsoft.Extensions.Logging;
-using Microsoft.Graph.Models.ODataErrors;
 using NodaTime;
 using NodaTime.Testing;
 

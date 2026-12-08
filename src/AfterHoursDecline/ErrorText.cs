@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using Microsoft.Graph.Models.ODataErrors;
+using AfterHoursDecline.Graph;
 using Microsoft.Identity.Client;
 
 namespace AfterHoursDecline;
