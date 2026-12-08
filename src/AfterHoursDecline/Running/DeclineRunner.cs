@@ -47,18 +47,33 @@ public sealed class DeclineRunner(
     private async Task<RunResult> RunCoreAsync(bool dryRun, ResponseCounts counts, CancellationToken ct)
     {
         var now = clock.GetCurrentInstant();
-        var handleCreatedAfter = HandleCreatedAfter(dryRun, now);
 
-        WorkingHours hours;
+        MailboxHours mailboxHours;
         try
         {
-            hours = await mailbox.ReadWorkingHoursAsync(ct);
+            mailboxHours = await mailbox.ReadWorkingHoursAsync(ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogError("Reading working hours failed, so this run answered nothing: {Reason}", ErrorText.Describe(ex));
             return Skipped();
         }
+
+        if (mailboxHours.ServerTime is { } serverTime)
+        {
+            var skew = Duration.Max(now - serverTime, serverTime - now);
+            if (skew > Duration.FromMinutes(Constants.MaxClockSkewMinutes))
+            {
+                _logger.LogWarning(
+                    "The computer clock is off by {Minutes} minutes from Microsoft's clock, so this run answered nothing. "
+                    + "Set the computer clock right, then run again.",
+                    (int)Math.Round(skew.TotalMinutes));
+                return Skipped();
+            }
+        }
+
+        var hours = mailboxHours.Hours;
+        var handleCreatedAfter = HandleCreatedAfter(dryRun, now);
 
         var hoursText = DescribeHours(hours);
         _logger.LogInformation(Constants.WorkingHoursPrefix + "{WorkingHours}", hoursText);

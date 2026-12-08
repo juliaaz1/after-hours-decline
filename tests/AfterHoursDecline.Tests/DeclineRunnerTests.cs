@@ -272,7 +272,41 @@ public sealed class DeclineRunnerTests : IDisposable
         AssertNoPrivateText(_logger.AllText());
     }
 
-    private const string ExchangeAddress = "/O=EXCHANGELABS/OU=EXCHANGE ADMINISTRATIVE GROUP/CN=RECIPIENTS/CN=PAT";
+    [Theory]
+    [InlineData(6, false)]
+    [InlineData(-6, false)]
+    [InlineData(-90, true)]
+    public async Task RunOnce_ComputerClockOffByMoreThanFiveMinutes_SkipsWithAWarning(int serverMinutesAhead, bool dryRun)
+    {
+        _mailbox.Invites.AddRange([Weekend(), Evening()]);
+        _mailbox.ServerTime = Now + Duration.FromMinutes(serverMinutesAhead);
+
+        var result = await Runner().RunOnceAsync(dryRun, CancellationToken.None);
+
+        Assert.Equal(new RunResult(0, 0, 0, true), result);
+        Assert.Empty(_mailbox.Responses);
+        Assert.Empty(_mailbox.Reads);
+        Assert.False(File.Exists(MarkerPath));
+        var warning = Assert.Single(_logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Contains($"clock is off by {Math.Abs(serverMinutesAhead)} minutes", warning.Message);
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(-5)]
+    public async Task RunOnce_ComputerClockWithinFiveMinutes_Answers(int serverMinutesAhead)
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange([Weekend(), Evening()]);
+        _mailbox.ServerTime = Now + Duration.FromMinutes(serverMinutesAhead);
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(2, 0, 0, false), result);
+        Assert.DoesNotContain(_logger.Entries, e => e.Level >= LogLevel.Warning);
+    }
+
+    private const string ExchangeAddress ="/O=EXCHANGELABS/OU=EXCHANGE ADMINISTRATIVE GROUP/CN=RECIPIENTS/CN=PAT";
 
     [Theory]
     [InlineData(true)]

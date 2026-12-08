@@ -11,6 +11,7 @@ using Microsoft.Graph.Models;
 using Microsoft.Graph.Models.ODataErrors;
 using Microsoft.Kiota.Abstractions;
 using Microsoft.Kiota.Abstractions.Serialization;
+using Microsoft.Kiota.Http.HttpClientLibrary.Middleware.Options;
 using NodaTime;
 using GraphWorkingHours = Microsoft.Graph.Models.WorkingHours;
 using OwnerHours = AfterHoursDecline.Hours.WorkingHours;
@@ -99,7 +100,7 @@ public sealed class GraphMailbox : IMailbox
         return new PendingInvites(invites, seriesNotAllPending);
     }
 
-    public async Task<OwnerHours> ReadWorkingHoursAsync(CancellationToken ct)
+    public async Task<MailboxHours> ReadWorkingHoursAsync(CancellationToken ct)
     {
         var request = new RequestInformation
         {
@@ -107,6 +108,8 @@ public sealed class GraphMailbox : IMailbox
             UrlTemplate = Constants.GraphWorkingHoursUrlTemplate
         };
         request.Headers.TryAdd(Constants.GraphAcceptHeader, Constants.GraphJsonContentType);
+        var inspection = new HeadersInspectionHandlerOption { InspectResponseHeaders = true };
+        request.AddRequestOptions([inspection]);
         var hours = await _client.RequestAdapter.SendAsync(
             request, GraphWorkingHours.CreateFromDiscriminatorValue, ErrorMapping, ct);
 
@@ -119,11 +122,26 @@ public sealed class GraphMailbox : IMailbox
             throw new DeclineConfigurationException(SetWorkingHoursMessage);
         }
         var zone = WindowsZoneMapper.Resolve(hours.TimeZone?.Name ?? string.Empty);
-        return new OwnerHours(
+        var ownerHours = new OwnerHours(
             days,
             new LocalTime(start.Hour, start.Minute, start.Second),
             new LocalTime(end.Hour, end.Minute, end.Second),
             zone);
+        return new MailboxHours(ownerHours, ServerTime(inspection.ResponseHeaders));
+    }
+
+    private static Instant? ServerTime(RequestHeaders headers)
+    {
+        if (!headers.TryGetValue(Constants.GraphDateHeader, out var values))
+        {
+            return null;
+        }
+        var parsed = DateTimeOffset.TryParse(
+            values.FirstOrDefault(),
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal,
+            out var date);
+        return parsed ? Instant.FromDateTimeOffset(date) : null;
     }
 
     public Task<ResponseOutcome> RespondAsync(Invite invite, Decision decision, string? message, CancellationToken ct) =>

@@ -304,7 +304,7 @@ public sealed class GraphMailboxTests
     {
         var (mailbox, handler, _) = Create((_, _) => WorkingHoursJson(Fixture("graph-working-hours.json")));
 
-        var hours = await mailbox.ReadWorkingHoursAsync(CancellationToken.None);
+        var hours = (await mailbox.ReadWorkingHoursAsync(CancellationToken.None)).Hours;
 
         var request = Assert.Single(handler.Requests);
         Assert.Equal(HttpMethod.Get, request.Method);
@@ -315,6 +315,37 @@ public sealed class GraphMailboxTests
         Assert.Equal(new LocalTime(8, 0), hours.Start);
         Assert.Equal(new LocalTime(17, 0), hours.End);
         Assert.Equal("America/Los_Angeles", hours.Zone.Id);
+    }
+
+    private static GraphMailbox CreateWithGraphMiddleware(FakeHttpHandler handler) =>
+        new(
+            new GraphServiceClient(
+                GraphClientFactory.Create(finalHandler: handler),
+                new AnonymousAuthenticationProvider()),
+            new CapturingLogger<GraphMailbox>());
+
+    [Fact]
+    public async Task ReadWorkingHours_ReturnsServerTimeFromTheDateHeader()
+    {
+        var date = new DateTimeOffset(2026, 12, 7, 17, 0, 5, TimeSpan.Zero);
+        var mailbox = CreateWithGraphMiddleware(new FakeHttpHandler((_, _) =>
+            FakeResponse.Ok(Fixture("graph-working-hours.json")) with { Date = date }));
+
+        var read = await mailbox.ReadWorkingHoursAsync(CancellationToken.None);
+
+        Assert.Equal(Instant.FromDateTimeOffset(date), read.ServerTime);
+        Assert.Equal("America/Los_Angeles", read.Hours.Zone.Id);
+    }
+
+    [Fact]
+    public async Task ReadWorkingHours_NoDateHeader_HasNoServerTime()
+    {
+        var mailbox = CreateWithGraphMiddleware(new FakeHttpHandler((_, _) =>
+            FakeResponse.Ok(Fixture("graph-working-hours.json"))));
+
+        var read = await mailbox.ReadWorkingHoursAsync(CancellationToken.None);
+
+        Assert.Null(read.ServerTime);
     }
 
     [Theory]

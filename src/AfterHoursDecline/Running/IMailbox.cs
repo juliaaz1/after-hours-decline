@@ -8,7 +8,7 @@ public interface IMailbox
 {
     Task<PendingInvites> ReadPendingInvitesAsync(Instant from, Instant to, CancellationToken ct);
 
-    Task<WorkingHours> ReadWorkingHoursAsync(CancellationToken ct);
+    Task<MailboxHours> ReadWorkingHoursAsync(CancellationToken ct);
 
     Task<ResponseOutcome> RespondAsync(Invite invite, Decision decision, string? message, CancellationToken ct);
 

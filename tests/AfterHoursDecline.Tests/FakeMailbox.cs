@@ -23,6 +23,8 @@ public sealed class FakeMailbox(WorkingHours hours) : IMailbox
 
     public int HoursReads { get; private set; }
 
+    public Instant? ServerTime { get; set; }
+
     public Exception? HoursError { get; set; }
 
     public Exception? InvitesError { get; set; }
@@ -43,14 +45,14 @@ public sealed class FakeMailbox(WorkingHours hours) : IMailbox
         return Task.FromResult(new PendingInvites(Invites.ToList(), SeriesNotAllPending.ToHashSet()));
     }
 
-    public Task<WorkingHours> ReadWorkingHoursAsync(CancellationToken ct)
+    public Task<MailboxHours> ReadWorkingHoursAsync(CancellationToken ct)
     {
         HoursReads++;
         if (HoursError is not null)
         {
             throw HoursError;
         }
-        return Task.FromResult(hours);
+        return Task.FromResult(new MailboxHours(hours, ServerTime));
     }
 
     public Task<ResponseOutcome> RespondAsync(Invite invite, Decision decision, string? message, CancellationToken ct) =>
