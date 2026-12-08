@@ -84,6 +84,7 @@ public sealed class DeclineRunner(
             .Where(unit => unit.Count > 0)
             .ToList();
         var planned = plannedUnits.SelectMany(unit => unit).OrderBy(a => a.First.Start).ToList();
+        WarnAboutOrganizersWithoutAddress(planned);
 
         if (dryRun)
         {
@@ -138,6 +139,22 @@ public sealed class DeclineRunner(
                 _logger.LogError("Run failed: {Reason}", ErrorText.Describe(ex));
             }
             await Delay(interval, ct);
+        }
+    }
+
+    private void WarnAboutOrganizersWithoutAddress(IReadOnlyList<PlannedAnswer> planned)
+    {
+        if (settings.Allow.Domains.Count == 0 && settings.Allow.Organizers.Count == 0)
+        {
+            return;
+        }
+        var count = planned.Count(a => !a.First.OrganizerAddress.Contains(Constants.EmailSeparator));
+        if (count > 0)
+        {
+            _logger.LogWarning(
+                "{Count} invites to answer have an organizer address without '" + Constants.EmailSeparator
+                + "' (an old Exchange address), so allow.domains and allow.organizers can't match them",
+                count);
         }
     }
 

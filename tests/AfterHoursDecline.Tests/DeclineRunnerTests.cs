@@ -272,6 +272,45 @@ public sealed class DeclineRunnerTests : IDisposable
         AssertNoPrivateText(_logger.AllText());
     }
 
+    private const string ExchangeAddress = "/O=EXCHANGELABS/OU=EXCHANGE ADMINISTRATIVE GROUP/CN=RECIPIENTS/CN=PAT";
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunOnce_OrganizersWithoutAt_LogsOneWarningWithTheCountWhenAllowListsAreSet(bool dryRun)
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange(
+        [
+            Weekend() with { OrganizerAddress = ExchangeAddress },
+            Evening() with { OrganizerAddress = ExchangeAddress + "2" },
+            WeekendAllDay(),
+            Weekend(CreatedBeforeMarker) with { EventId = "evt-held-1", OrganizerAddress = ExchangeAddress + "3" }
+        ]);
+        var settings = Settings() with { Allow = new AllowList(["lee@partner.test"], ["partner.test"], []) };
+
+        var result = await Runner(settings).RunOnceAsync(dryRun, CancellationToken.None);
+
+        Assert.Equal(new RunResult(3, 0, 0, false), result);
+        var warning = Assert.Single(_logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Contains("2 invites", warning.Message);
+        Assert.Contains("allow.domains", warning.Message);
+        Assert.DoesNotContain("EXCHANGE", _logger.AllText());
+        AssertNoPrivateText(_logger.AllText());
+    }
+
+    [Fact]
+    public async Task RunOnce_OrganizersWithoutAt_NoAllowLists_LogsNoWarning()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.Add(Weekend() with { OrganizerAddress = ExchangeAddress });
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 0, 0, false), result);
+        Assert.DoesNotContain(_logger.Entries, e => e.Level >= LogLevel.Warning);
+    }
+
     [Fact]
     public async Task RunOnce_InviteChangedBeforeAnswering_IsLeftAlone()
     {
