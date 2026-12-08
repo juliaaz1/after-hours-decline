@@ -248,6 +248,64 @@ Some organizers have an old Exchange address without `@`. `allow.organizers` and
 
 If the organizer moves a meeting you had accepted, Outlook marks it unanswered again, so the service checks the new time like a new invite. The meeting keeps its original creation time, so one created before the first run stays skipped unless `handleExistingInvites` is `true`.
 
+## Settings reference
+
+This table lists every key in `settings.yaml`. Every key is optional. Leave a key out to use its default. A key with no value is an error.
+
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `horizonDays` | 1 to 365 | 60 | How many days ahead to look for invites. |
+| `pollMinutes` | 1 to 60 | 5 | Minutes between checks in `run`. |
+| `action` | `decline` or `tentative` | `decline` | The answer for an invite entirely outside your working hours. |
+| `partlyOutside` | `ignore`, `tentative` or `decline` | `ignore` | What to do with an invite only partly outside your working hours. |
+| `message` | text, up to 1000 characters | none | Sent to the organizer with every answer, decline or tentative. Leave it out to send no message. See [The message](#the-message). |
+| `handleExistingInvites` | `true` or `false` | `false` | `false` leaves invites created before the first run alone. See [First run](#first-run). |
+| `maxResponsesPerRun` | 1 to 500 | 20 | The most answers one run sends. A series counts as one. See [The response cap](#the-response-cap). |
+| `allow.organizers` | list of email addresses | empty | Invites from these organizers are never answered. |
+| `allow.domains` | list of domains | empty | Invites from organizers in these domains are never answered. An entry can't contain `@`. |
+| `allow.titleContains` | list of text | empty | Invites whose subject contains one of these are never answered. |
+
+`action` and `partlyOutside` ignore case. A list can't have an empty entry. How the `allow` lists match is described in [The allow list](#the-allow-list).
+
+## Data and permissions
+
+The service asks for these delegated Microsoft Graph permissions. Both act on behalf of the person who signed in.
+
+| Permission | Why |
+|---|---|
+| `Calendars.ReadWrite` | To read your invites and to send the decline or tentative answers. |
+| `MailboxSettings.Read` | To read your Outlook working hours. |
+
+MSAL, the Microsoft sign-in library, also requests `openid`, `profile` and `offline_access`. They identify the account and let the sign-in be renewed without a browser.
+
+Hosts it connects to:
+
+- `login.microsoftonline.com` for sign-in
+- `graph.microsoft.com` for your calendar and working hours
+
+Sign-in also opens Microsoft's sign-in page in your browser.
+
+What it reads:
+
+- Your working hours from `/me/mailboxSettings/workingHours`: the days, the start time, the end time and the time zone. It also reads the time in Microsoft's reply for the [Clock check](#clock-check).
+- The events in your calendar from now to `horizonDays` ahead, through `calendarView`. Microsoft Graph returns each event with its default fields, which include the body and the attendees. The service uses only `id`, `createdDateTime`, `subject`, the organizer's address, `start`, `end`, `isAllDay`, `isOrganizer`, `isCancelled`, `responseRequested`, `responseStatus`, `type` and `seriesMasterId`. The subject is used only to match `allow.titleContains`, and the organizer's address only to match `allow.organizers` and `allow.domains`.
+- Before each answer, the invite's `responseStatus`, `start`, `end`, `isCancelled` and `isAllDay` again, or the series' `responseStatus` and `isCancelled`. See [Before each answer](#before-each-answer).
+
+What it stores on disk, all in the data folder:
+
+- `tokens-owner.bin`: the sign-in, encrypted with AES-256-GCM using `AHD_ENCRYPTION_KEY`.
+- `first-run.txt`: the time of the first real run, in UTC.
+- `run.lock`: an empty file that `run` and `once` hold open while they run.
+- Short-lived temporary files ending in `.tmp`. The service writes `tokens-owner.bin` and `first-run.txt` to a temporary file first, flushes it to disk and then moves it into place.
+
+On macOS and Linux, the service creates the data folder with mode 0700 and the files with mode 0600. A data folder that already exists keeps its mode. On Windows, the files get the permissions of the folder they are in. The service keeps no event data, cache or log file on disk.
+
+The encryption protects copies of the data folder, such as a backup. It doesn't protect the sign-in from other programs that run as the same user, because they can read `AHD_ENCRYPTION_KEY` and the data folder too.
+
+What it sends: for each invite to answer, one decline or tentative answer with the `message` you set, and `SendResponse` set to true, so the organizer gets the answer. For a series that gets one answer, the answer goes to the series. No other request from the service changes your mailbox.
+
+Logs: the service writes its log to standard error. The log holds counts, the working hours line, times, the minutes of a clock difference, and error types and codes, such as a Graph status code or an MSAL error code with its AADSTS number. It never includes meeting titles, organizer names or addresses, or tokens. `dry-run` prints the working hours line and one line per answer, with the action and the time, to standard output. `sign-in` prints the account it signed in with.
+
 ## For IT teams
 
 An IT team can register one app for everyone in the company tenant. Each person then sets `AHD_MS_CLIENT_ID` to that app's ID and skips the registration steps in [Connecting Outlook](#connecting-outlook-and-microsoft-365).
