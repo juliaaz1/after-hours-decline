@@ -1,11 +1,75 @@
+using System.Text;
 using AfterHoursDecline.Auth;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Identity.Client;
 using Microsoft.Kiota.Abstractions.Authentication;
 
 namespace AfterHoursDecline.Tests;
 
 public sealed class MicrosoftSignInTests
 {
+    private const string ClientId = "00000000-0000-0000-0000-000000000001";
+
+    [Fact]
+    public async Task RemoveOtherAccounts_KeepsOnlyTheSignedInAccount()
+    {
+        var app = PublicClientApplicationBuilder.Create(ClientId).Build();
+        var cache = Encoding.UTF8.GetBytes(TwoAccountCache());
+        app.UserTokenCache.SetBeforeAccess(args =>
+        {
+            if (cache is not null)
+            {
+                args.TokenCache.DeserializeMsalV3(cache);
+                cache = null;
+            }
+        });
+        var accounts = (await app.GetAccountsAsync()).ToList();
+        Assert.Equal(2, accounts.Count);
+        var kept = accounts.Single(a => a.Username == "second@example.com");
+
+        await MicrosoftSignIn.RemoveOtherAccountsAsync(app, kept);
+
+        var left = Assert.Single(await app.GetAccountsAsync());
+        Assert.Equal(kept.HomeAccountId.Identifier, left.HomeAccountId.Identifier);
+    }
+
+    private static string TwoAccountCache() => $$"""
+        {
+          "Account": {
+            {{AccountEntry("uid1", "first@example.com")}},
+            {{AccountEntry("uid2", "second@example.com")}}
+          },
+          "RefreshToken": {
+            {{RefreshTokenEntry("uid1")}},
+            {{RefreshTokenEntry("uid2")}}
+          },
+          "AccessToken": {},
+          "IdToken": {},
+          "AppMetadata": {}
+        }
+        """;
+
+    private static string AccountEntry(string uid, string username) => $$"""
+        "{{uid}}.utid-login.microsoftonline.com-utid": {
+          "home_account_id": "{{uid}}.utid",
+          "environment": "login.microsoftonline.com",
+          "realm": "utid",
+          "local_account_id": "{{uid}}",
+          "username": "{{username}}",
+          "authority_type": "MSSTS"
+        }
+        """;
+
+    private static string RefreshTokenEntry(string uid) => $$"""
+        "{{uid}}.utid-login.microsoftonline.com-refreshtoken-{{ClientId}}--": {
+          "home_account_id": "{{uid}}.utid",
+          "environment": "login.microsoftonline.com",
+          "client_id": "{{ClientId}}",
+          "credential_type": "RefreshToken",
+          "secret": "sample-refresh-token"
+        }
+        """;
+
     [Fact]
     public async Task AuthProvider_OnlyGivesTokensForGraphOverHttps()
     {
@@ -47,7 +111,7 @@ public sealed class MicrosoftSignInTests
 
         var app = MicrosoftSignIn.BuildApp(name => name switch
         {
-            "AHD_MS_CLIENT_ID" => "00000000-0000-0000-0000-000000000001",
+            "AHD_MS_CLIENT_ID" => ClientId,
             "AHD_ENCRYPTION_KEY" => key,
             "AHD_MS_TENANT" => tenant,
             "AHD_DATA_DIR" => dataDir,

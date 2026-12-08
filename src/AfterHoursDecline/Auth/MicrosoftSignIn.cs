@@ -52,8 +52,20 @@ public sealed class MicrosoftSignIn
         {
             result = await app.AcquireTokenInteractive(Scopes).ExecuteAsync(ct);
         }
+        await RemoveOtherAccountsAsync(app, result.Account);
         _logger.LogInformation("Signed in");
         Console.WriteLine($"Signed in as {result.Account.Username}.");
+    }
+
+    public static async Task RemoveOtherAccountsAsync(IClientApplicationBase app, IAccount kept)
+    {
+        foreach (var account in await app.GetAccountsAsync())
+        {
+            if (account.HomeAccountId.Identifier != kept.HomeAccountId.Identifier)
+            {
+                await app.RemoveAsync(account);
+            }
+        }
     }
 
     public IAuthenticationProvider CreateAuthProvider() =>
