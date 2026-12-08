@@ -182,7 +182,7 @@ If `first-run.txt` can't be read, delete it. The next real run records a new tim
 
 ### The response cap
 
-`maxResponsesPerRun` (default 20) limits how many answers a single run can send, so one run can't send a large burst of answers. A recurring series counts as one answer, whether it gets one answer for the whole series or one for each meeting. The cap doesn't check that your working hours are right. The `dry-run` check in [Setup](#setup) step 4 does that. If one run would send more answers than the cap, it answers none, logs how many it would have answered and exits with code 1 for `once` and `dry-run`. `dry-run` still prints the list. In `run` it tries again on the next poll.
+`maxResponsesPerRun` (default 20) limits how many answers a single run can send, so one run can't send a large burst of answers. Every answer counts. One answer for a whole recurring series counts as one. The cap doesn't check that your working hours are right. The `dry-run` check in [Setup](#setup) step 4 does that. If one run would send more answers than the cap, it sends none, logs `This run would send <N> answers, more than maxResponsesPerRun (<max>), so it sent none.` and exits with code 1 for `once` and `dry-run`. `dry-run` still prints the list. In `run` it tries again on the next poll.
 
 When this happens:
 
@@ -199,7 +199,7 @@ The service looks at each meeting of a series in the next `horizonDays`. When a 
 - no meeting in that year is in progress,
 - all of them were created before the first-run time, or all after it.
 
-The answer is the same decline or tentative and the same message as for a single invite. In all other cases, each meeting outside your hours in the next `horizonDays` is answered on its own, and meetings inside your hours are left for you. Either way, a series counts as one answer toward `maxResponsesPerRun`.
+The answer is the same decline or tentative and the same message as for a single invite. In all other cases, each meeting outside your hours in the next 7 days, or the next `horizonDays` if that is shorter, is answered on its own, and meetings inside your hours are left for you. Later meetings are answered by later runs, as they come within 7 days. An answer for the whole series counts as one answer toward `maxResponsesPerRun`, and each answer to a single meeting counts as one too.
 
 Some series get an answer for each meeting for this reason. Example: your hours are 9:00 to 17:00 in London and the organizer's meeting is at 12:00 in New York. That is 17:00 in London for most of the year. For two weeks in March the US clocks change before the UK clocks, and the meeting is at 16:00 in London, inside your hours. A meeting moved into your hours later in the year, or one you already answered, has the same effect.
 
@@ -265,7 +265,7 @@ This table lists every key in `settings.yaml`. Every key is optional. Leave a ke
 | `partlyOutside` | `ignore`, `tentative` or `decline` | `ignore` | What to do with an invite only partly outside your working hours. |
 | `message` | text, up to 1000 characters | none | Sent to the organizer with every answer, decline or tentative. Leave it out to send no message. See [The message](#the-message). |
 | `handleExistingInvites` | `true` or `false` | `false` | `false` leaves invites created before the first run alone. See [First run](#first-run). |
-| `maxResponsesPerRun` | 1 to 500 | 20 | The most answers one run sends. A series counts as one. See [The response cap](#the-response-cap). |
+| `maxResponsesPerRun` | 1 to 500 | 20 | The most answers one run sends. One answer for a whole series counts as one. See [The response cap](#the-response-cap). |
 | `allow.organizers` | list of email addresses | empty | Invites from these organizers are never answered. |
 | `allow.domains` | list of domains | empty | Invites from organizers in these domains are never answered. An entry can't contain `@`. |
 | `allow.titleContains` | list of text | empty | Invites whose subject contains one of these are never answered. |

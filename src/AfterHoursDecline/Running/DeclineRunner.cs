@@ -94,11 +94,11 @@ public sealed class DeclineRunner(
         }
 
         var wouldAnswer = await PlanUnitsAsync(read, hours, now, handleCreatedAfter, dryRun, ct);
-        var plannedUnits = wouldAnswer
-            .Select(unit => unit.Where(a => a.First.Created >= handleCreatedAfter).ToList())
-            .Where(unit => unit.Count > 0)
+        var planned = wouldAnswer
+            .SelectMany(unit => unit)
+            .Where(a => a.First.Created >= handleCreatedAfter)
+            .OrderBy(a => a.First.Start)
             .ToList();
-        var planned = plannedUnits.SelectMany(unit => unit).OrderBy(a => a.First.Start).ToList();
         WarnAboutOrganizersWithoutAddress(planned);
 
         if (dryRun)
@@ -118,13 +118,13 @@ public sealed class DeclineRunner(
             }
         }
 
-        if (plannedUnits.Count > settings.MaxResponsesPerRun)
+        if (planned.Count > settings.MaxResponsesPerRun)
         {
             _logger.LogError(
-                "This run would answer {Count} invites, more than " + Constants.MaxResponsesPerRunKey
-                + " ({Max}), so it answered none. Check your Outlook working hours and settings, or raise "
+                "This run would send {Count} answers, more than " + Constants.MaxResponsesPerRunKey
+                + " ({Max}), so it sent none. Check your Outlook working hours and settings, or raise "
                 + Constants.MaxResponsesPerRunKey + " if that many is expected.",
-                plannedUnits.Count,
+                planned.Count,
                 settings.MaxResponsesPerRun);
             return Skipped();
         }
@@ -308,7 +308,7 @@ public sealed class DeclineRunner(
             && created.Count == 1;
         if (!oneAnswer)
         {
-            return answers;
+            return OneByOne(answers, hours, now);
         }
         if (upcoming.Count < occurrences.Count)
         {
@@ -325,9 +325,15 @@ public sealed class DeclineRunner(
         }
         if (!await WholeSeriesGetsAsync(seriesMasterId, answers[0].Decision, created[0], hours, now, handleCreatedAfter, ct))
         {
-            return answers;
+            return OneByOne(answers, hours, now);
         }
         return [new PlannedAnswer(seriesMasterId, answers[0].Decision, answers[0].First, true)];
+    }
+
+    private static List<PlannedAnswer> OneByOne(List<PlannedAnswer> answers, WorkingHours hours, Instant now)
+    {
+        var until = now + Duration.FromDays(Constants.SeriesFallbackDays);
+        return answers.Where(a => StartsAt(a.First, hours.Zone) < until).ToList();
     }
 
     private async Task<bool> WholeSeriesGetsAsync(

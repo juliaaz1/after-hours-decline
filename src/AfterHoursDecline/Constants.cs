@@ -60,6 +60,7 @@ public static class Constants
         "responseRequested", "responseStatus", "type", "seriesMasterId"
     ];
     public const int SeriesCheckDays = 366;
+    public const int SeriesFallbackDays = 7;
     public const int SeriesEndPaddingDays = 2;
 
     public const string FirstRunFileName = "first-run.txt";

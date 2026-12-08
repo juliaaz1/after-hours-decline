@@ -814,26 +814,77 @@ public sealed class DeclineRunnerTests : IDisposable
             Assert.Single(_mailbox.Responses));
     }
 
+    private static List<Invite> MixedSeries() =>
+    [
+        Occurrence("evt-mixed-master", FirstDay, 18),
+        Occurrence("evt-mixed-master", FirstDay.PlusDays(1), 18),
+        Occurrence("evt-mixed-master", FirstDay.PlusDays(2), 18),
+        Occurrence("evt-mixed-master", FirstDay.PlusDays(3), 10) with { Type = InviteType.Exception },
+        Weekend()
+    ];
+
     [Fact]
-    public async Task RunOnce_SeriesWithAnOccurrenceInsideHours_AnswersEachOccurrenceAndCountsTheSeriesOnceForTheCap()
+    public async Task RunOnce_SeriesWithAnOccurrenceInsideHours_AnswersEachOccurrenceAndCountsEachAnswerForTheCap()
     {
         WriteMarker(MarkerTime);
-        var master = "evt-mixed-master";
-        _mailbox.Invites.AddRange(
-        [
-            Occurrence(master, FirstDay, 18),
-            Occurrence(master, FirstDay.PlusDays(1), 18),
-            Occurrence(master, FirstDay.PlusDays(2), 18),
-            Occurrence(master, FirstDay.PlusDays(3), 10) with { Type = InviteType.Exception },
-            Weekend()
-        ]);
+        _mailbox.Invites.AddRange(MixedSeries());
 
-        var result = await Runner(Settings(maxResponsesPerRun: 2)).RunOnceAsync(false, CancellationToken.None);
+        var result = await Runner(Settings(maxResponsesPerRun: 4)).RunOnceAsync(false, CancellationToken.None);
 
         Assert.Equal(new RunResult(4, 0, 0, false), result);
         Assert.Equal(
             ["evt-mixed-master-20261208", "evt-mixed-master-20261209", "evt-mixed-master-20261210", "evt-weekend-7f3a"],
             _mailbox.Responses.Select(r => r.EventId).Order());
+    }
+
+    [Fact]
+    public async Task RunOnce_SeriesAnsweredOneByOneOverTheCap_AnswersNone()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange(MixedSeries());
+
+        var result = await Runner(Settings(maxResponsesPerRun: 3)).RunOnceAsync(false, CancellationToken.None);
+
+        Assert.True(result.Skipped);
+        Assert.Empty(_mailbox.Responses);
+        Assert.Contains("would send 4 answers", Assert.Single(_logger.Entries, e => e.Level == LogLevel.Error).Message);
+    }
+
+    [Fact]
+    public async Task RunOnce_DailySeriesAnsweredOneByOne_AnswersOnlyTheNextSevenDays()
+    {
+        WriteMarker(MarkerTime);
+        var daily = Series("evt-daily-master", 7, Period.FromDays(1));
+        _mailbox.Invites.AddRange(
+        [
+            .. daily,
+            Occurrence("evt-daily-master", FirstDay, 10) with { EventId = "evt-daily-moved", Type = InviteType.Exception }
+        ]);
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.True(daily.Count > 50);
+        Assert.Equal(new RunResult(7, 0, 0, false), result);
+        Assert.Equal(
+            Enumerable.Range(8, 7).Select(day => $"evt-daily-master-202612{day:00}"),
+            _mailbox.Responses.Select(r => r.EventId).Order());
+    }
+
+    [Fact]
+    public async Task RunOnce_DailySeriesAnsweredOneByOneOverACapOfOne_AnswersNoneAndSaysHowMany()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange(
+        [
+            .. Series("evt-daily-master", 7, Period.FromDays(1)),
+            Occurrence("evt-daily-master", FirstDay, 10) with { EventId = "evt-daily-moved", Type = InviteType.Exception }
+        ]);
+
+        var result = await Runner(Settings(maxResponsesPerRun: 1)).RunOnceAsync(false, CancellationToken.None);
+
+        Assert.True(result.Skipped);
+        Assert.Empty(_mailbox.Responses);
+        Assert.Contains("would send 7 answers", Assert.Single(_logger.Entries, e => e.Level == LogLevel.Error).Message);
     }
 
     [Fact]
@@ -851,7 +902,7 @@ public sealed class DeclineRunnerTests : IDisposable
     }
 
     [Fact]
-    public async Task RunOnce_SeriesWithAnOccurrenceTheOwnerAnswered_AnswersOccurrencesNotTheSeries()
+    public async Task RunOnce_SeriesWithAnOccurrenceTheOwnerAnswered_AnswersOccurrencesInTheNextSevenDaysNotTheSeries()
     {
         WriteMarker(MarkerTime);
         var sync = WeeklyEveningSync();
@@ -860,8 +911,9 @@ public sealed class DeclineRunnerTests : IDisposable
 
         var result = await Runner().RunOnceAsync(false, CancellationToken.None);
 
-        Assert.Equal(new RunResult(sync.Count, 0, 0, false), result);
-        Assert.Equal(sync.Select(i => i.EventId).Order(), _mailbox.Responses.Select(r => r.EventId).Order());
+        Assert.True(sync.Count > 1);
+        Assert.Equal(new RunResult(1, 0, 0, false), result);
+        Assert.Equal("evt-sync-master-20261208", Assert.Single(_mailbox.Responses).EventId);
     }
 
     [Fact]
@@ -894,7 +946,10 @@ public sealed class DeclineRunnerTests : IDisposable
 
         Assert.True(result.Skipped);
         Assert.Empty(_mailbox.Responses);
-        Assert.Contains("2", Assert.Single(_logger.Entries, e => e.Level == LogLevel.Error).Message);
+        Assert.Equal(
+            "This run would send 2 answers, more than maxResponsesPerRun (1), so it sent none. "
+            + "Check your Outlook working hours and settings, or raise maxResponsesPerRun if that many is expected.",
+            Assert.Single(_logger.Entries, e => e.Level == LogLevel.Error).Message);
     }
 
     [Fact]
@@ -946,13 +1001,27 @@ public sealed class DeclineRunnerTests : IDisposable
         _mailbox.Invites.AddRange(
         [
             Occurrence(master, FirstDay, 18, created: CreatedBeforeMarker),
-            Occurrence(master, FirstDay.PlusWeeks(1), 18)
+            Occurrence(master, FirstDay.PlusDays(1), 18)
         ]);
 
         var result = await Runner().RunOnceAsync(true, CancellationToken.None);
 
         Assert.Equal(new RunResult(1, 0, 0, false), result);
-        Assert.Equal(["held decline 2026-12-08 18:00", "decline 2026-12-15 18:00"], AnswerLines());
+        Assert.Equal(["held decline 2026-12-08 18:00", "decline 2026-12-09 18:00"], AnswerLines());
+    }
+
+    [Fact]
+    public async Task DryRun_SeriesAnsweredOneByOne_ListsOnlyTheNextSevenDays()
+    {
+        WriteMarker(MarkerTime);
+        var sync = WeeklyEveningSync();
+        _mailbox.Invites.AddRange(sync);
+        _mailbox.SeriesNotAllPending.Add(SyncMaster);
+
+        var result = await Runner().RunOnceAsync(true, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 0, 0, false), result);
+        Assert.Equal(["decline 2026-12-08 18:00"], AnswerLines());
     }
 
     private const string SyncMaster = "evt-sync-master";
@@ -987,12 +1056,10 @@ public sealed class DeclineRunnerTests : IDisposable
         return instances;
     }
 
-    private void AssertAnsweredOneByOne(string seriesMasterId, FakeMailbox? mailbox = null)
+    private static void AssertAnsweredOneByOne(FakeMailbox mailbox, params string[] eventIds)
     {
-        var m = mailbox ?? _mailbox;
-        Assert.Empty(m.SeriesAnswered);
-        Assert.NotEmpty(m.Responses);
-        Assert.All(m.Responses, r => Assert.StartsWith(seriesMasterId + "-", r.EventId));
+        Assert.Empty(mailbox.SeriesAnswered);
+        Assert.Equal(eventIds, mailbox.Responses.Select(r => r.EventId).Order());
     }
 
     [Fact]
@@ -1052,7 +1119,7 @@ public sealed class DeclineRunnerTests : IDisposable
 
         await Runner(settings, now, mailbox).RunOnceAsync(false, CancellationToken.None);
 
-        AssertAnsweredOneByOne(master, mailbox);
+        AssertAnsweredOneByOne(mailbox, [.. Enumerable.Range(7, 5).Select(day => $"{master}-202612{day:00}")]);
         var decider = new InviteDecider(settings);
         var all = Noon(now + Duration.FromDays(366));
         Assert.Equal(Decision.Decline, decider.Decide(all.Single(i => i.EventId == master + "-20261208"), londonHours));
@@ -1071,7 +1138,7 @@ public sealed class DeclineRunnerTests : IDisposable
 
         await Runner().RunOnceAsync(false, CancellationToken.None);
 
-        AssertAnsweredOneByOne(SyncMaster);
+        AssertAnsweredOneByOne(_mailbox, SyncMaster + "-20261208");
     }
 
     [Fact]
@@ -1084,7 +1151,7 @@ public sealed class DeclineRunnerTests : IDisposable
 
         await Runner().RunOnceAsync(false, CancellationToken.None);
 
-        AssertAnsweredOneByOne(SyncMaster);
+        AssertAnsweredOneByOne(_mailbox, SyncMaster + "-20261208");
     }
 
     [Fact]
@@ -1097,7 +1164,7 @@ public sealed class DeclineRunnerTests : IDisposable
 
         await Runner().RunOnceAsync(false, CancellationToken.None);
 
-        AssertAnsweredOneByOne(SyncMaster);
+        AssertAnsweredOneByOne(_mailbox, SyncMaster + "-20261208");
     }
 
     [Fact]
@@ -1111,7 +1178,7 @@ public sealed class DeclineRunnerTests : IDisposable
 
         await Runner().RunOnceAsync(false, CancellationToken.None);
 
-        AssertAnsweredOneByOne(SyncMaster);
+        AssertAnsweredOneByOne(_mailbox, SyncMaster + "-20261208");
     }
 
     [Fact]
@@ -1137,7 +1204,7 @@ public sealed class DeclineRunnerTests : IDisposable
 
         await Runner().RunOnceAsync(false, CancellationToken.None);
 
-        AssertAnsweredOneByOne(SyncMaster);
+        AssertAnsweredOneByOne(_mailbox, SyncMaster + "-20261208");
     }
 
     [Fact]
@@ -1151,7 +1218,7 @@ public sealed class DeclineRunnerTests : IDisposable
 
         await Runner().RunOnceAsync(false, CancellationToken.None);
 
-        AssertAnsweredOneByOne(SyncMaster);
+        AssertAnsweredOneByOne(_mailbox, SyncMaster + "-20261208");
     }
 
     [Fact]
@@ -1167,7 +1234,7 @@ public sealed class DeclineRunnerTests : IDisposable
 
         await Runner(now: saturdayMorning).RunOnceAsync(false, CancellationToken.None);
 
-        AssertAnsweredOneByOne(master);
+        AssertAnsweredOneByOne(_mailbox, master + "-20261219");
         Assert.DoesNotContain(_mailbox.Responses, r => r.EventId == master + "-20261212");
     }
 
@@ -1181,7 +1248,7 @@ public sealed class DeclineRunnerTests : IDisposable
         var result = await Runner().RunOnceAsync(false, CancellationToken.None);
 
         Assert.Equal(0, result.Failed);
-        AssertAnsweredOneByOne(SyncMaster);
+        AssertAnsweredOneByOne(_mailbox, SyncMaster + "-20261208");
         Assert.Single(_logger.Entries, e => e.Level == LogLevel.Warning);
         Assert.Contains(nameof(HttpRequestException), _logger.AllText());
         Assert.DoesNotContain("Morning standup", _logger.AllText());
