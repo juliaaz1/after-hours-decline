@@ -93,7 +93,7 @@ public sealed class DeclineRunner(
             return Skipped();
         }
 
-        var wouldAnswer = PlanUnits(read, hours, now, handleCreatedAfter);
+        var wouldAnswer = await PlanUnitsAsync(read, hours, now, handleCreatedAfter, dryRun, ct);
         var plannedUnits = wouldAnswer
             .Select(unit => unit.Where(a => a.First.Created >= handleCreatedAfter).ToList())
             .Where(unit => unit.Count > 0)
@@ -258,8 +258,8 @@ public sealed class DeclineRunner(
         return $"{action} {DateTimePattern.Format(a.First.Start.InZone(zone).LocalDateTime)}";
     }
 
-    private List<List<PlannedAnswer>> PlanUnits(
-        PendingInvites read, WorkingHours hours, Instant now, Instant handleCreatedAfter)
+    private async Task<List<List<PlannedAnswer>>> PlanUnitsAsync(
+        PendingInvites read, WorkingHours hours, Instant now, Instant handleCreatedAfter, bool dryRun, CancellationToken ct)
     {
         var units = new List<List<PlannedAnswer>>();
         foreach (var invite in read.Invites.Where(i => !i.IsInSeries && StartsAt(i, hours.Zone) > now))
@@ -272,7 +272,7 @@ public sealed class DeclineRunner(
         }
         foreach (var series in read.Invites.Where(i => i.IsInSeries).GroupBy(i => i.SeriesMasterId!))
         {
-            var unit = PlanSeries(series.Key, series.ToList(), read, hours, now, handleCreatedAfter);
+            var unit = await PlanSeriesAsync(series.Key, series.ToList(), read, hours, now, handleCreatedAfter, dryRun, ct);
             if (unit.Count > 0)
             {
                 units.Add(unit);
@@ -281,13 +281,15 @@ public sealed class DeclineRunner(
         return units;
     }
 
-    private List<PlannedAnswer> PlanSeries(
+    private async Task<List<PlannedAnswer>> PlanSeriesAsync(
         string seriesMasterId,
         IReadOnlyList<Invite> occurrences,
         PendingInvites read,
         WorkingHours hours,
         Instant now,
-        Instant handleCreatedAfter)
+        Instant handleCreatedAfter,
+        bool dryRun,
+        CancellationToken ct)
     {
         var upcoming = occurrences
             .Where(i => StartsAt(i, hours.Zone) > now)
@@ -317,7 +319,54 @@ public sealed class DeclineRunner(
             }
             return [];
         }
+        if (!created[0] && !dryRun)
+        {
+            return [];
+        }
+        if (!await WholeSeriesGetsAsync(seriesMasterId, answers[0].Decision, created[0], hours, now, handleCreatedAfter, ct))
+        {
+            return answers;
+        }
         return [new PlannedAnswer(seriesMasterId, answers[0].Decision, answers[0].First, true)];
+    }
+
+    private async Task<bool> WholeSeriesGetsAsync(
+        string seriesMasterId,
+        Decision decision,
+        bool createdAfterFirstRun,
+        WorkingHours hours,
+        Instant now,
+        Instant handleCreatedAfter,
+        CancellationToken ct)
+    {
+        var to = now + Duration.FromDays(Constants.SeriesCheckDays);
+        SeriesRead series;
+        try
+        {
+            series = await mailbox.ReadSeriesAsync(seriesMasterId, now, to, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(
+                "Reading a recurring series failed, so its meetings are answered one by one: {Reason}", ErrorText.Describe(ex));
+            return false;
+        }
+        var readToTheEnd = series.ReadTo >= to || (series.SeriesEnd is { } end && series.ReadTo >= end);
+        var whole = readToTheEnd
+            && series.MasterPending
+            && series.AllInstancesPending
+            && series.Instances.Count > 0
+            && series.Instances.All(i =>
+                StartsAt(i, hours.Zone) > now
+                && (i.Created >= handleCreatedAfter) == createdAfterFirstRun
+                && decider.Decide(i, hours) == decision);
+        if (!whole)
+        {
+            _logger.LogInformation(
+                "A recurring series has meetings in the next year that get a different answer or can't be answered as a series, "
+                + "so its meetings are answered one by one");
+        }
+        return whole;
     }
 
     private sealed record PlannedAnswer(string EventId, Decision Decision, Invite First, bool IsSeries);

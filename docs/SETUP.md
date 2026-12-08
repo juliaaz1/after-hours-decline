@@ -192,18 +192,23 @@ When this happens:
 
 ### Recurring series
 
-The service looks at each meeting of a series in the next `horizonDays`. When all of these are true, the organizer gets one answer for the whole series:
+The service looks at each meeting of a series in the next `horizonDays`. When a series has meetings to answer there, the service also reads the series and all its meetings from now until the series ends, up to one year ahead. A year covers a full round of daylight saving changes. The organizer gets one answer for the whole series when all of these are true:
 
-- every meeting of the series in that range is unanswered, not cancelled and readable,
-- every one of them gets the same answer (all decline or all tentative),
+- the series and every meeting of it in that year are unanswered, not cancelled and readable,
+- every meeting in that year gets the same answer (all decline or all tentative),
+- no meeting in that year is in progress,
 - all of them were created before the first-run time, or all after it.
 
-The answer is the same decline or tentative and the same message as for a single invite. In all other cases, each meeting outside your hours is answered on its own, and meetings inside your hours are left for you. Either way, a series counts as one answer toward `maxResponsesPerRun`.
+The answer is the same decline or tentative and the same message as for a single invite. In all other cases, each meeting outside your hours in the next `horizonDays` is answered on its own, and meetings inside your hours are left for you. Either way, a series counts as one answer toward `maxResponsesPerRun`.
 
-If one meeting of a series that gets one answer is in progress, the series waits for a run after that meeting ends.
+Some series get an answer for each meeting for this reason. Example: your hours are 9:00 to 17:00 in London and the organizer's meeting is at 12:00 in New York. That is 17:00 in London for most of the year. For two weeks in March the US clocks change before the UK clocks, and the meeting is at 16:00 in London, inside your hours. A meeting moved into your hours later in the year, or one you already answered, has the same effect.
+
+If reading the series fails, the service logs a warning and answers its meetings one by one.
+
+If one meeting of a series in the next `horizonDays` is in progress, the series waits for a run after that meeting ends.
 
 > [!WARNING]
-> An answer for the whole series covers every meeting in it, including meetings after the next `horizonDays`. If the organizer is in another time zone and a daylight saving change later moves the meeting into your working hours, the series stays declined. Check series lines in `dry-run` before the first real run.
+> An answer for the whole series covers every meeting in it, including meetings more than a year ahead. Check series lines in `dry-run` before the first real run.
 
 `dry-run` shows a series that gets one answer as one line with the time of its next meeting, such as `decline series 2026-12-08 07:00`. A series created before the first run shows as `held decline series 2026-12-08 07:00`.
 
@@ -289,6 +294,7 @@ What it reads:
 
 - Your working hours from `/me/mailboxSettings/workingHours`: the days, the start time, the end time and the time zone. It also reads the time in Microsoft's reply for the [Clock check](#clock-check).
 - The events in your calendar from now to `horizonDays` ahead, through `calendarView`. Microsoft Graph returns each event with its default fields, which include the body and the attendees. The service uses only `id`, `createdDateTime`, `subject`, the organizer's address, `start`, `end`, `isAllDay`, `isOrganizer`, `isCancelled`, `responseRequested`, `responseStatus`, `type` and `seriesMasterId`. The subject is used only to match `allow.titleContains`, and the organizer's address only to match `allow.organizers` and `allow.domains`.
+- For a series with meetings to answer, the series' `recurrence`, `start`, `end`, `responseStatus` and `isCancelled`, and its meetings from now until the series ends, up to one year ahead, through `/me/events/{id}/instances`. For those meetings it asks only for the fields listed above. See [Recurring series](#recurring-series).
 - Before each answer, the invite's `responseStatus`, `start`, `end`, `isCancelled` and `isAllDay` again, or the series' `responseStatus` and `isCancelled`. See [Before each answer](#before-each-answer).
 
 What it stores on disk, all in the data folder:

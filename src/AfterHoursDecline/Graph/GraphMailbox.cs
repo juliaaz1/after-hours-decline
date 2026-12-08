@@ -42,10 +42,8 @@ public sealed class GraphMailbox : IMailbox
         var invites = new List<Invite>();
         var seriesNotAllPending = new HashSet<string>(StringComparer.Ordinal);
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
-        var seenLinks = new HashSet<string>(StringComparer.Ordinal);
         var total = 0;
         var skipped = 0;
-        var pages = 1;
         var page = await _client.Me.CalendarView.GetAsync(request =>
         {
             request.QueryParameters.StartDateTime = FormatUtc(from);
@@ -54,9 +52,10 @@ public sealed class GraphMailbox : IMailbox
             AddReadHeaders(request.Headers);
         }, ct);
 
-        while (page is not null)
-        {
-            foreach (var e in page.Value ?? [])
+        await ForEachEventAsync(
+            page,
+            nextLink => _client.Me.CalendarView.WithUrl(nextLink).GetAsync(request => AddReadHeaders(request.Headers), ct),
+            e =>
             {
                 total++;
                 var invite = GraphInviteMapper.Map(e);
@@ -73,6 +72,77 @@ public sealed class GraphMailbox : IMailbox
                 {
                     seriesNotAllPending.Add(e.SeriesMasterId);
                 }
+            });
+
+        if (total > 0 && skipped == total)
+        {
+            throw new InvalidDataException($"None of the {total} calendar items could be read.");
+        }
+        _logger.LogInformation("Read {Count} pending invites, skipped {Skipped} unreadable items", invites.Count, skipped);
+        return new PendingInvites(invites, seriesNotAllPending);
+    }
+
+    public async Task<SeriesRead> ReadSeriesAsync(string seriesMasterId, Instant from, Instant to, CancellationToken ct)
+    {
+        var master = await _client.Me.Events[seriesMasterId].GetAsync(request =>
+        {
+            request.QueryParameters.Select = Constants.GraphSeriesMasterFields;
+            AddReadHeaders(request.Headers);
+        }, ct) ?? throw new InvalidDataException("The recurring series could not be read.");
+        var seriesEnd = SeriesEnd(master.Recurrence?.Range);
+        var readTo = seriesEnd is { } end && end < to ? end : to;
+
+        var instances = new List<Invite>();
+        var allPending = true;
+        var page = await _client.Me.Events[seriesMasterId].Instances.GetAsync(request =>
+        {
+            request.QueryParameters.StartDateTime = FormatUtc(from);
+            request.QueryParameters.EndDateTime = FormatUtc(readTo);
+            request.QueryParameters.Top = Constants.GraphPageSize;
+            request.QueryParameters.Select = Constants.GraphSeriesInstanceFields;
+            AddReadHeaders(request.Headers);
+        }, ct);
+        await ForEachEventAsync(
+            page,
+            nextLink => _client.Me.Events[seriesMasterId].Instances.WithUrl(nextLink)
+                .GetAsync(request => AddReadHeaders(request.Headers), ct),
+            e =>
+            {
+                var instance = GraphInviteMapper.Map(e);
+                if (instance is null || !GraphInviteMapper.IsPendingInvite(e))
+                {
+                    allPending = false;
+                }
+                else
+                {
+                    instances.Add(instance);
+                }
+            });
+        return new SeriesRead(GraphInviteMapper.IsStillUnanswered(master), seriesEnd, readTo, instances, allPending);
+    }
+
+    private static Instant? SeriesEnd(RecurrenceRange? range)
+    {
+        if (range?.Type != RecurrenceRangeType.EndDate || range.EndDate is not { } end)
+        {
+            return null;
+        }
+        return new LocalDate(end.Year, end.Month, end.Day)
+            .PlusDays(Constants.SeriesEndPaddingDays)
+            .AtStartOfDayInZone(DateTimeZone.Utc)
+            .ToInstant();
+    }
+
+    private static async Task ForEachEventAsync(
+        EventCollectionResponse? page, Func<string, Task<EventCollectionResponse?>> nextPage, Action<Event> each)
+    {
+        var seenLinks = new HashSet<string>(StringComparer.Ordinal);
+        var pages = 1;
+        while (page is not null)
+        {
+            foreach (var e in page.Value ?? [])
+            {
+                each(e);
             }
             var nextLink = page.OdataNextLink;
             if (string.IsNullOrEmpty(nextLink))
@@ -88,16 +158,8 @@ public sealed class GraphMailbox : IMailbox
                 throw new InvalidDataException($"The calendar has more than {Constants.GraphMaxPages} pages.");
             }
             pages++;
-            page = await _client.Me.CalendarView.WithUrl(nextLink)
-                .GetAsync(request => AddReadHeaders(request.Headers), ct);
+            page = await nextPage(nextLink);
         }
-
-        if (total > 0 && skipped == total)
-        {
-            throw new InvalidDataException($"None of the {total} calendar items could be read.");
-        }
-        _logger.LogInformation("Read {Count} pending invites, skipped {Skipped} unreadable items", invites.Count, skipped);
-        return new PendingInvites(invites, seriesNotAllPending);
     }
 
     public async Task<MailboxHours> ReadWorkingHoursAsync(CancellationToken ct)

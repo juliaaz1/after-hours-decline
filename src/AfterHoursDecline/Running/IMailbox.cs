@@ -10,6 +10,8 @@ public interface IMailbox
 
     Task<MailboxHours> ReadWorkingHoursAsync(CancellationToken ct);
 
+    Task<SeriesRead> ReadSeriesAsync(string seriesMasterId, Instant from, Instant to, CancellationToken ct);
+
     Task<ResponseOutcome> RespondAsync(Invite invite, Decision decision, string? message, CancellationToken ct);
 
     Task<ResponseOutcome> RespondToSeriesAsync(string seriesMasterId, Decision decision, string? message, CancellationToken ct);

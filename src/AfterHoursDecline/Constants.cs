@@ -53,6 +53,14 @@ public static class Constants
     public const int MaxClockSkewMinutes = 5;
     public static readonly string[] GraphInviteCheckFields = ["responseStatus", "start", "end", "isCancelled", "isAllDay"];
     public static readonly string[] GraphSeriesCheckFields = ["responseStatus", "isCancelled"];
+    public static readonly string[] GraphSeriesMasterFields = ["recurrence", "start", "end", "responseStatus", "isCancelled"];
+    public static readonly string[] GraphSeriesInstanceFields =
+    [
+        "id", "createdDateTime", "subject", "organizer", "start", "end", "isAllDay", "isOrganizer", "isCancelled",
+        "responseRequested", "responseStatus", "type", "seriesMasterId"
+    ];
+    public const int SeriesCheckDays = 366;
+    public const int SeriesEndPaddingDays = 2;
 
     public const string FirstRunFileName = "first-run.txt";
     public const string RunLockFileName = "run.lock";

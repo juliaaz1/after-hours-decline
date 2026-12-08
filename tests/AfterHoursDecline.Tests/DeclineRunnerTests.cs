@@ -81,14 +81,15 @@ public sealed class DeclineRunnerTests : IDisposable
         bool handleExistingInvites = false,
         int maxResponsesPerRun = 20,
         string? message = Message,
-        PartlyOutsidePolicy partlyOutside = PartlyOutsidePolicy.Ignore) =>
-        new(60, 5, action, partlyOutside, message, handleExistingInvites, maxResponsesPerRun, new AllowList([], [], []));
+        PartlyOutsidePolicy partlyOutside = PartlyOutsidePolicy.Ignore,
+        int horizonDays = 60) =>
+        new(horizonDays, 5, action, partlyOutside, message, handleExistingInvites, maxResponsesPerRun, new AllowList([], [], []));
 
-    private DeclineRunner Runner(DeclineSettings? settings = null)
+    private DeclineRunner Runner(DeclineSettings? settings = null, Instant? now = null, FakeMailbox? mailbox = null)
     {
         var s = settings ?? Settings();
         return new DeclineRunner(
-            _mailbox, new InviteDecider(s), s, new FirstRunMarker(_dataDir), new FakeClock(Now), _stdout, _logger);
+            mailbox ?? _mailbox, new InviteDecider(s), s, new FirstRunMarker(_dataDir), new FakeClock(now ?? Now), _stdout, _logger);
     }
 
     private const string HoursLine = "Working hours: Mon, Tue, Wed, Thu, Fri 08:00-17:00 America/Los_Angeles";
@@ -934,6 +935,7 @@ public sealed class DeclineRunnerTests : IDisposable
 
         Assert.Equal(new RunResult(0, 0, 0, false), result);
         Assert.Empty(_mailbox.Responses);
+        Assert.Empty(_mailbox.SeriesReads);
     }
 
     [Fact]
@@ -951,5 +953,249 @@ public sealed class DeclineRunnerTests : IDisposable
 
         Assert.Equal(new RunResult(1, 0, 0, false), result);
         Assert.Equal(["held decline 2026-12-08 18:00", "decline 2026-12-15 18:00"], AnswerLines());
+    }
+
+    private const string SyncMaster = "evt-sync-master";
+
+    private static List<Invite> Instances(
+        string seriesMasterId,
+        LocalDate first,
+        LocalTime time,
+        Period step,
+        Instant to,
+        DateTimeZone zone,
+        Func<LocalDate, bool>? onDay = null)
+    {
+        var instances = new List<Invite>();
+        for (var day = first; (day + time).InZoneLeniently(zone).ToInstant() < to; day += step)
+        {
+            if (onDay?.Invoke(day) ?? true)
+            {
+                var start = (day + time).InZoneLeniently(zone).ToInstant();
+                instances.Add(Timed(
+                    $"{seriesMasterId}-{day:yyyyMMdd}",
+                    start,
+                    start + Duration.FromMinutes(30),
+                    "Morning standup",
+                    "lead@example.com") with
+                {
+                    SeriesMasterId = seriesMasterId,
+                    Type = InviteType.Occurrence
+                });
+            }
+        }
+        return instances;
+    }
+
+    private void AssertAnsweredOneByOne(string seriesMasterId, FakeMailbox? mailbox = null)
+    {
+        var m = mailbox ?? _mailbox;
+        Assert.Empty(m.SeriesAnswered);
+        Assert.NotEmpty(m.Responses);
+        Assert.All(m.Responses, r => Assert.StartsWith(seriesMasterId + "-", r.EventId));
+    }
+
+    [Fact]
+    public async Task RunOnce_WeeklySeries_ReadsTheSeriesForTheNextYear()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange(WeeklyEveningSync());
+
+        await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new SeriesReadCall(SyncMaster, Now, Now + Duration.FromDays(366)), Assert.Single(_mailbox.SeriesReads));
+        Assert.Equal([SyncMaster], _mailbox.SeriesAnswered);
+    }
+
+    [Fact]
+    public async Task RunOnce_SeriesWithMeetingsInsideHoursAfterAOneDayHorizon_AnswersOnlyTheMeetingOutsideHours()
+    {
+        WriteMarker(MarkerTime);
+        const string master = "evt-split-master";
+        var fridayEvening = Local(12, 11, 18);
+        var saturday = Occurrence(master, new LocalDate(2026, 12, 12), 7);
+        _mailbox.Invites.Add(saturday);
+        _mailbox.Series[master] = (_, to) => new SeriesRead(
+            true,
+            null,
+            to,
+            [
+                .. Instances(master, new LocalDate(2026, 12, 12), new LocalTime(7, 0), Period.FromWeeks(1), to, Pacific),
+                .. Instances(master, new LocalDate(2026, 12, 14), new LocalTime(10, 0), Period.FromWeeks(1), to, Pacific)
+            ],
+            true);
+
+        var result = await Runner(Settings(horizonDays: 1), fridayEvening).RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(new RunResult(1, 0, 0, false), result);
+        Assert.Empty(_mailbox.SeriesAnswered);
+        Assert.Equal(saturday.EventId, Assert.Single(_mailbox.Responses).EventId);
+        Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Information && e.Message.Contains("one by one"));
+        AssertNoPrivateText(_logger.AllText());
+    }
+
+    [Fact]
+    public async Task RunOnce_SeriesThatMovesIntoHoursWhenDaylightSavingStartsInTheOrganizersZone_IsNotAnsweredAsAWhole()
+    {
+        WriteMarker(MarkerTime);
+        var london = DateTimeZoneProviders.Tzdb["Europe/London"];
+        var newYork = DateTimeZoneProviders.Tzdb["America/New_York"];
+        var londonHours = MondayToFriday with { Start = new LocalTime(9, 0), Zone = london };
+        var mailbox = new FakeMailbox(londonHours);
+        var now = new LocalDateTime(2026, 12, 7, 9, 0).InZoneStrictly(london).ToInstant();
+        const string master = "evt-newyork-master";
+        List<Invite> Noon(Instant to) =>
+            Instances(master, new LocalDate(2026, 12, 7), new LocalTime(12, 0), Period.FromDays(1), to, newYork, MondayToFriday.IsWorkingDay);
+        mailbox.Invites.AddRange(Noon(now + Duration.FromDays(60)));
+        mailbox.Series[master] = (_, to) => new SeriesRead(true, null, to, Noon(to), true);
+        var settings = Settings();
+
+        await Runner(settings, now, mailbox).RunOnceAsync(false, CancellationToken.None);
+
+        AssertAnsweredOneByOne(master, mailbox);
+        var decider = new InviteDecider(settings);
+        var all = Noon(now + Duration.FromDays(366));
+        Assert.Equal(Decision.Decline, decider.Decide(all.Single(i => i.EventId == master + "-20261208"), londonHours));
+        Assert.Equal(Decision.None, decider.Decide(all.Single(i => i.EventId == master + "-20270315"), londonHours));
+        Assert.Equal(Decision.Decline, decider.Decide(all.Single(i => i.EventId == master + "-20270329"), londonHours));
+    }
+
+    [Fact]
+    public async Task RunOnce_SeriesWithAMeetingMovedIntoHoursAfterTheHorizon_IsNotAnsweredAsAWhole()
+    {
+        WriteMarker(MarkerTime);
+        var sync = WeeklyEveningSync();
+        _mailbox.Invites.AddRange(sync);
+        var moved = Occurrence(SyncMaster, new LocalDate(2027, 3, 2), 10) with { Type = InviteType.Exception };
+        _mailbox.Series[SyncMaster] = (_, to) => new SeriesRead(true, null, to, [.. sync, moved], true);
+
+        await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        AssertAnsweredOneByOne(SyncMaster);
+    }
+
+    [Fact]
+    public async Task RunOnce_SeriesWithAMeetingNotPendingAfterTheHorizon_IsNotAnsweredAsAWhole()
+    {
+        WriteMarker(MarkerTime);
+        var sync = WeeklyEveningSync();
+        _mailbox.Invites.AddRange(sync);
+        _mailbox.Series[SyncMaster] = (_, to) => new SeriesRead(true, null, to, sync, false);
+
+        await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        AssertAnsweredOneByOne(SyncMaster);
+    }
+
+    [Fact]
+    public async Task RunOnce_SeriesWhoseMasterIsNotPending_IsNotAnsweredAsAWhole()
+    {
+        WriteMarker(MarkerTime);
+        var sync = WeeklyEveningSync();
+        _mailbox.Invites.AddRange(sync);
+        _mailbox.Series[SyncMaster] = (_, to) => new SeriesRead(false, null, to, sync, true);
+
+        await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        AssertAnsweredOneByOne(SyncMaster);
+    }
+
+    [Fact]
+    public async Task RunOnce_SeriesReadThatStopsBeforeTheSeriesEndsOrAYear_IsNotAnsweredAsAWhole()
+    {
+        WriteMarker(MarkerTime);
+        var sync = WeeklyEveningSync();
+        _mailbox.Invites.AddRange(sync);
+        _mailbox.Series[SyncMaster] = (_, to) =>
+            new SeriesRead(true, to + Duration.FromDays(1), to - Duration.FromDays(1), sync, true);
+
+        await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        AssertAnsweredOneByOne(SyncMaster);
+    }
+
+    [Fact]
+    public async Task RunOnce_SeriesReadToItsEnd_IsAnsweredAsAWhole()
+    {
+        WriteMarker(MarkerTime);
+        var sync = WeeklyEveningSync();
+        _mailbox.Invites.AddRange(sync);
+        var end = sync[^1].End;
+        _mailbox.Series[SyncMaster] = (_, _) => new SeriesRead(true, end, end, sync, true);
+
+        await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal([SyncMaster], _mailbox.SeriesAnswered);
+    }
+
+    [Fact]
+    public async Task RunOnce_SeriesWithNoInstancesRead_IsNotAnsweredAsAWhole()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange(WeeklyEveningSync());
+        _mailbox.Series[SyncMaster] = (_, to) => new SeriesRead(true, null, to, [], true);
+
+        await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        AssertAnsweredOneByOne(SyncMaster);
+    }
+
+    [Fact]
+    public async Task RunOnce_SeriesWithALaterMeetingCreatedBeforeTheFirstRun_IsNotAnsweredAsAWhole()
+    {
+        WriteMarker(MarkerTime);
+        var sync = WeeklyEveningSync();
+        _mailbox.Invites.AddRange(sync);
+        var older = Occurrence(SyncMaster, new LocalDate(2027, 3, 2), 18, created: CreatedBeforeMarker);
+        _mailbox.Series[SyncMaster] = (_, to) => new SeriesRead(true, null, to, [.. sync, older], true);
+
+        await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        AssertAnsweredOneByOne(SyncMaster);
+    }
+
+    [Fact]
+    public async Task RunOnce_SeriesWithAnInstanceInProgress_IsNotAnsweredAsAWhole()
+    {
+        WriteMarker(MarkerTime);
+        const string master = "evt-saturday-master";
+        var saturdayMorning = Local(12, 12, 7, 15);
+        List<Invite> Saturdays(Instant to) =>
+            Instances(master, new LocalDate(2026, 12, 12), new LocalTime(7, 0), Period.FromWeeks(1), to, Pacific);
+        _mailbox.Invites.AddRange(Saturdays(saturdayMorning + Duration.FromDays(60)).Skip(1));
+        _mailbox.Series[master] = (_, to) => new SeriesRead(true, null, to, Saturdays(to), true);
+
+        await Runner(now: saturdayMorning).RunOnceAsync(false, CancellationToken.None);
+
+        AssertAnsweredOneByOne(master);
+        Assert.DoesNotContain(_mailbox.Responses, r => r.EventId == master + "-20261212");
+    }
+
+    [Fact]
+    public async Task RunOnce_SeriesReadFails_AnswersItsMeetingsOneByOneAndLogsAWarning()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange(WeeklyEveningSync());
+        _mailbox.SeriesError = new HttpRequestException("Morning standup lead@example.com");
+
+        var result = await Runner().RunOnceAsync(false, CancellationToken.None);
+
+        Assert.Equal(0, result.Failed);
+        AssertAnsweredOneByOne(SyncMaster);
+        Assert.Single(_logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Contains(nameof(HttpRequestException), _logger.AllText());
+        Assert.DoesNotContain("Morning standup", _logger.AllText());
+        AssertNoPrivateText(_logger.AllText());
+    }
+
+    [Fact]
+    public async Task DryRun_SeriesCreatedBeforeFirstRun_ReadsTheSeries()
+    {
+        WriteMarker(MarkerTime);
+        _mailbox.Invites.AddRange(WeeklyEveningSync(CreatedBeforeMarker));
+
+        await Runner().RunOnceAsync(true, CancellationToken.None);
+
+        Assert.Single(_mailbox.SeriesReads);
     }
 }

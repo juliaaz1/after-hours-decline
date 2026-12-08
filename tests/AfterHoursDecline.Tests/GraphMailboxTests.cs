@@ -537,6 +537,155 @@ public sealed class GraphMailboxTests
         Assert.Equal(expected, outcome);
     }
 
+    private static readonly Instant YearAhead = From + Duration.FromDays(366);
+
+    private static string SeriesMaster(string range, string response = "notResponded", bool cancelled = false) =>
+        $$"""
+            {
+              "recurrence": {
+                "pattern": { "type": "weekly", "interval": 1, "daysOfWeek": ["tuesday"] },
+                "range": {{range}}
+              },
+              "start": { "dateTime": "2026-12-08T15:00:00.0000000", "timeZone": "UTC" },
+              "end": { "dateTime": "2026-12-08T15:30:00.0000000", "timeZone": "UTC" },
+              "responseStatus": { "response": "{{response}}" },
+              "isCancelled": {{(cancelled ? "true" : "false")}}
+            }
+            """;
+
+    private const string EndDateRange =
+        """{ "type": "endDate", "startDate": "2026-12-08", "endDate": "2027-03-01", "recurrenceTimeZone": "Pacific Standard Time" }""";
+
+    private static string InstancesPage(string? nextLink, params string[] instances)
+    {
+        var link = nextLink is null ? string.Empty : $"\"@odata.nextLink\": \"{nextLink}\",";
+        return $"{{ {link} \"value\": [{string.Join(",", instances)}] }}";
+    }
+
+    private static MailboxUnderTest CreateForSeries(string master, Func<string, string> instances) =>
+        Create((request, _) => FakeResponse.Ok(request.RequestUri!.AbsolutePath.EndsWith("/instances")
+            ? instances(request.RequestUri.Query)
+            : master));
+
+    [Fact]
+    public async Task ReadSeries_EndDateWithinTheRange_ReadsTheMasterThenItsInstancesInUtcToTwoDaysAfterTheEnd()
+    {
+        var (mailbox, handler, _) = CreateForSeries(
+            SeriesMaster(EndDateRange),
+            _ => InstancesPage(null, SeriesOccurrence("a-1", "master-1", "notResponded"), SeriesOccurrence("a-2", "master-1", "notResponded")));
+
+        var read = await mailbox.ReadSeriesAsync("master-1", From, YearAhead, CancellationToken.None);
+
+        Assert.Equal(
+            ["/v1.0/me/events/master-1", "/v1.0/me/events/master-1/instances"],
+            handler.Requests.Select(r => r.Url.AbsolutePath));
+        Assert.All(handler.Requests, r =>
+        {
+            Assert.Equal(HttpMethod.Get, r.Method);
+            Assert.Contains("outlook.timezone=\"UTC\"", string.Join(",", r.Headers["Prefer"]));
+        });
+        var masterQuery = Uri.UnescapeDataString(handler.Requests[0].Url.Query);
+        Assert.Contains("$select=recurrence,start,end,responseStatus,isCancelled", masterQuery);
+        var instancesQuery = Uri.UnescapeDataString(handler.Requests[1].Url.Query);
+        Assert.Contains("startDateTime=2026-12-07T17:00:00", instancesQuery);
+        Assert.Contains("endDateTime=2027-03-03T00:00:00", instancesQuery);
+        Assert.Contains("$top=200", instancesQuery);
+        Assert.Contains(
+            "$select=id,createdDateTime,subject,organizer,start,end,isAllDay,isOrganizer,isCancelled,responseRequested,responseStatus,type,seriesMasterId",
+            instancesQuery);
+        Assert.True(read.MasterPending);
+        Assert.True(read.AllInstancesPending);
+        Assert.Equal(Instant.FromUtc(2027, 3, 3, 0, 0), read.SeriesEnd);
+        Assert.Equal(Instant.FromUtc(2027, 3, 3, 0, 0), read.ReadTo);
+        Assert.Equal(["a-1", "a-2"], read.Instances.Select(i => i.EventId));
+        Assert.All(read.Instances, i => Assert.Equal("master-1", i.SeriesMasterId));
+    }
+
+    [Theory]
+    [InlineData("""{ "type": "noEnd", "startDate": "2026-12-08", "recurrenceTimeZone": "Pacific Standard Time" }""", null)]
+    [InlineData("""{ "type": "numbered", "startDate": "2026-12-08", "numberOfOccurrences": 10, "recurrenceTimeZone": "Pacific Standard Time" }""", null)]
+    [InlineData("""{ "type": "endDate", "startDate": "2026-12-08", "endDate": "2028-01-04", "recurrenceTimeZone": "Pacific Standard Time" }""", "2028-01-06T00:00:00Z")]
+    [InlineData("""{ "type": "endDate", "startDate": "2026-12-08", "recurrenceTimeZone": "Pacific Standard Time" }""", null)]
+    public async Task ReadSeries_NoEndInTheRange_ReadsInstancesForTheWholeRange(string range, string? seriesEnd)
+    {
+        var (mailbox, handler, _) = CreateForSeries(
+            SeriesMaster(range),
+            _ => InstancesPage(null, SeriesOccurrence("a-1", "master-1", "notResponded")));
+
+        var read = await mailbox.ReadSeriesAsync("master-1", From, YearAhead, CancellationToken.None);
+
+        Assert.Contains("endDateTime=2027-12-08T17:00:00", Uri.UnescapeDataString(handler.Requests[1].Url.Query));
+        Assert.Equal(YearAhead, read.ReadTo);
+        Assert.Equal(seriesEnd, read.SeriesEnd?.ToString());
+    }
+
+    [Fact]
+    public async Task ReadSeries_FollowsNextLinks()
+    {
+        var (mailbox, handler, _) = CreateForSeries(
+            SeriesMaster(EndDateRange),
+            query => query.Contains("skiptoken")
+                ? InstancesPage(null, SeriesOccurrence("a-2", "master-1", "notResponded"))
+                : InstancesPage(
+                    "https://graph.microsoft.com/v1.0/me/events/master-1/instances?$skiptoken=p2",
+                    SeriesOccurrence("a-1", "master-1", "notResponded")));
+
+        var read = await mailbox.ReadSeriesAsync("master-1", From, YearAhead, CancellationToken.None);
+
+        Assert.Equal(3, handler.Requests.Count);
+        Assert.Contains("outlook.timezone=\"UTC\"", string.Join(",", handler.Requests[2].Headers["Prefer"]));
+        Assert.Equal(["a-1", "a-2"], read.Instances.Select(i => i.EventId));
+        Assert.True(read.AllInstancesPending);
+    }
+
+    [Fact]
+    public async Task ReadSeries_RepeatedNextLink_Throws()
+    {
+        var (mailbox, _, _) = CreateForSeries(
+            SeriesMaster(EndDateRange),
+            _ => InstancesPage(
+                "https://graph.microsoft.com/v1.0/me/events/master-1/instances?$skiptoken=same",
+                SeriesOccurrence("a-1", "master-1", "notResponded")));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            mailbox.ReadSeriesAsync("master-1", From, YearAhead, CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("accepted", false, "2026-12-08T15:00:00.0000000")]
+    [InlineData("tentativelyAccepted", false, "2026-12-08T15:00:00.0000000")]
+    [InlineData("notResponded", true, "2026-12-08T15:00:00.0000000")]
+    [InlineData("notResponded", false, "not a date")]
+    public async Task ReadSeries_AnInstanceAnsweredCancelledOrUnreadable_IsReported(string response, bool cancelled, string start)
+    {
+        var (mailbox, _, _) = CreateForSeries(
+            SeriesMaster(EndDateRange),
+            _ => InstancesPage(
+                null,
+                SeriesOccurrence("a-1", "master-1", "notResponded"),
+                SeriesOccurrence("a-2", "master-1", response, cancelled, start)));
+
+        var read = await mailbox.ReadSeriesAsync("master-1", From, YearAhead, CancellationToken.None);
+
+        Assert.False(read.AllInstancesPending);
+        Assert.Equal(["a-1"], read.Instances.Select(i => i.EventId));
+    }
+
+    [Theory]
+    [InlineData("accepted", false)]
+    [InlineData("declined", false)]
+    [InlineData("notResponded", true)]
+    public async Task ReadSeries_MasterAnsweredOrCancelled_IsReported(string response, bool cancelled)
+    {
+        var (mailbox, _, _) = CreateForSeries(
+            SeriesMaster(EndDateRange, response, cancelled),
+            _ => InstancesPage(null, SeriesOccurrence("a-1", "master-1", "notResponded")));
+
+        var read = await mailbox.ReadSeriesAsync("master-1", From, YearAhead, CancellationToken.None);
+
+        Assert.False(read.MasterPending);
+    }
+
     [Fact]
     public async Task RespondToSeries_Unanswered_ChecksTheMasterThenPostsToIt()
     {

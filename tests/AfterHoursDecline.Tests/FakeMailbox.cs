@@ -9,6 +9,8 @@ public sealed record SentResponse(string EventId, Decision Decision, string? Mes
 
 public sealed record ReadRange(Instant From, Instant To);
 
+public sealed record SeriesReadCall(string SeriesMasterId, Instant From, Instant To);
+
 public sealed class FakeMailbox(WorkingHours hours) : IMailbox
 {
     public List<Invite> Invites { get; } = [];
@@ -20,6 +22,12 @@ public sealed class FakeMailbox(WorkingHours hours) : IMailbox
     public List<ReadRange> Reads { get; } = [];
 
     public List<string> SeriesAnswered { get; } = [];
+
+    public Dictionary<string, Func<Instant, Instant, SeriesRead>> Series { get; } = [];
+
+    public List<SeriesReadCall> SeriesReads { get; } = [];
+
+    public Exception? SeriesError { get; set; }
 
     public int HoursReads { get; private set; }
 
@@ -53,6 +61,23 @@ public sealed class FakeMailbox(WorkingHours hours) : IMailbox
             throw HoursError;
         }
         return Task.FromResult(new MailboxHours(hours, ServerTime));
+    }
+
+    public Task<SeriesRead> ReadSeriesAsync(string seriesMasterId, Instant from, Instant to, CancellationToken ct)
+    {
+        SeriesReads.Add(new SeriesReadCall(seriesMasterId, from, to));
+        if (SeriesError is not null)
+        {
+            throw SeriesError;
+        }
+        if (Series.TryGetValue(seriesMasterId, out var read))
+        {
+            return Task.FromResult(read(from, to));
+        }
+        var instances = Invites.Where(i => i.SeriesMasterId == seriesMasterId).ToList();
+        var end = instances.Max(i => i.End);
+        return Task.FromResult(
+            new SeriesRead(true, end, end < to ? end : to, instances, !SeriesNotAllPending.Contains(seriesMasterId)));
     }
 
     public Task<ResponseOutcome> RespondAsync(Invite invite, Decision decision, string? message, CancellationToken ct) =>
