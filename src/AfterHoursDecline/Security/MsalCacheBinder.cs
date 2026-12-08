@@ -18,8 +18,8 @@ public static class MsalCacheBinder
             catch (CryptographicException)
             {
                 logger.LogWarning(
-                    "The token cache {Path} could not be decrypted with {Variable}; treating it as empty. Run sign-in to replace it.",
-                    store.Path,
+                    "The token cache {File} could not be decrypted with {Variable}; treating it as empty. Run sign-in to replace it.",
+                    Path.GetFileName(store.Path),
                     Constants.EncryptionKeyEnv);
                 return;
             }
