@@ -7,19 +7,28 @@ namespace AfterHoursDecline.Graph;
 public static class GraphInviteMapper
 {
     public static bool IsPendingInvite(Event e) =>
-        e.IsOrganizer == false
+        IsReadable(e)
+        && e.IsOrganizer == false
         && e.IsCancelled != true
         && e.Type != EventType.SeriesMaster
         && e.ResponseRequested != false
         && !string.IsNullOrWhiteSpace(e.Organizer?.EmailAddress?.Address)
         && e.ResponseStatus?.Response == ResponseType.NotResponded;
 
+    private static bool IsReadable(Event e) =>
+        !e.Unreadable
+        && e.Organizer?.Unreadable != true
+        && e.Organizer?.EmailAddress?.Unreadable != true
+        && e.Start?.Unreadable != true
+        && e.End?.Unreadable != true
+        && e.ResponseStatus?.Unreadable != true;
+
     public static bool IsStillUnanswered(Event e) =>
         e.IsCancelled != true && e.ResponseStatus?.Response == ResponseType.NotResponded;
 
     public static bool IsUnchanged(Event e, Invite invite)
     {
-        if (!IsStillUnanswered(e) || (e.IsAllDay == true) != invite.IsAllDay)
+        if (!IsReadable(e) || !IsStillUnanswered(e) || (e.IsAllDay == true) != invite.IsAllDay)
         {
             return false;
         }
@@ -32,7 +41,7 @@ public static class GraphInviteMapper
 
     public static Invite? Map(Event e)
     {
-        if (string.IsNullOrEmpty(e.Id) || e.CreatedDateTime is not { } created)
+        if (!IsReadable(e) || string.IsNullOrEmpty(e.Id) || e.CreatedDateTime is not { } created)
         {
             return null;
         }

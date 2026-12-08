@@ -137,6 +137,42 @@ public sealed class GraphInviteMapperTests
         Assert.Null(GraphInviteMapper.Map(e));
     }
 
+    [Theory]
+    [InlineData("event")]
+    [InlineData("organizer")]
+    [InlineData("emailAddress")]
+    [InlineData("start")]
+    [InlineData("end")]
+    [InlineData("responseStatus")]
+    public void Map_PartReadFromTheWrongKind_IsMalformedAndNotPending(string part)
+    {
+        var e = Fixture("timed-1");
+        switch (part)
+        {
+            case "event":
+                e.Unreadable = true;
+                break;
+            case "organizer":
+                e.Organizer = new Recipient { Unreadable = true };
+                break;
+            case "emailAddress":
+                e.Organizer = new Recipient { EmailAddress = new EmailAddress { Unreadable = true } };
+                break;
+            case "start":
+                e.Start = new DateTimeTimeZone { Unreadable = true };
+                break;
+            case "end":
+                e.End = new DateTimeTimeZone { Unreadable = true };
+                break;
+            default:
+                e.ResponseStatus = new ResponseStatus { Unreadable = true };
+                break;
+        }
+
+        Assert.Null(GraphInviteMapper.Map(e));
+        Assert.False(GraphInviteMapper.IsPendingInvite(e));
+    }
+
     [Fact]
     public void IsPendingInvite_ResponseNotRequested_IsFalse()
     {

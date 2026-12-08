@@ -231,6 +231,61 @@ public sealed class GraphMailboxTests
         AssertNoInviteData(ErrorText.Describe(invalid));
     }
 
+    private static string PendingEvent(string id, string field = "", string value = "") =>
+        $$"""
+            {
+              "id": "{{id}}",
+              "subject": "Planning",
+              "seriesMasterId": "series-{{id}}",
+              "start": { "dateTime": "2026-12-12T15:30:00.0000000", "timeZone": "UTC" },
+              "end": { "dateTime": "2026-12-12T16:00:00.0000000", "timeZone": "UTC" },
+              "isAllDay": false,
+              "isOrganizer": false,
+              "isCancelled": false,
+              "createdDateTime": "2026-12-05T10:00:00Z",
+              "responseStatus": { "response": "notResponded" },
+              "organizer": { "emailAddress": { "address": "pat@example.com" } }
+              {{(field.Length == 0 ? string.Empty : $", \"{field}\": {value}")}}
+            }
+            """;
+
+    [Fact]
+    public async Task ReadPendingInvites_ItemsOfTheWrongKind_AreSkippedAsUnreadableAndNeverAnswered()
+    {
+        var page = "{ \"value\": [" + string.Join(",",
+            "null",
+            "5",
+            PendingEvent("organizer-text", "organizer", "\"x\""),
+            PendingEvent("address-number", "organizer", "{ \"emailAddress\": 5 }"),
+            PendingEvent("start-number", "start", "5"),
+            PendingEvent("status-text", "responseStatus", "\"x\""),
+            PendingEvent("good")) + "] }";
+        var (mailbox, handler, logger) = Create((request, _) => request.Method == HttpMethod.Get
+            ? FakeResponse.Ok(page)
+            : FakeResponse.Accepted());
+
+        var read = await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None);
+
+        Assert.Equal(["good"], read.Invites.Select(i => i.EventId));
+        var entry = Assert.Single(logger.Entries);
+        Assert.Contains(entry.Values, v => v.Key == "Skipped" && Equals(v.Value, 5));
+        Assert.Contains(entry.Values, v => v.Key == "Count" && Equals(v.Value, 1));
+        Assert.Equal(
+            ["series-address-number", "series-organizer-text", "series-start-number", "series-status-text"],
+            read.SeriesNotAllPending.Order());
+        Assert.DoesNotContain(handler.Requests, r => r.Method == HttpMethod.Post);
+    }
+
+    [Fact]
+    public async Task ReadPendingInvites_OnlyNullItems_ReturnsNothing()
+    {
+        var (mailbox, _, _) = Create((_, _) => FakeResponse.Ok("""{ "value": [null, null] }"""));
+
+        var invites = (await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None)).Invites;
+
+        Assert.Empty(invites);
+    }
+
     [Fact]
     public async Task ReadPendingInvites_EmptyCalendar_ReturnsNothing()
     {

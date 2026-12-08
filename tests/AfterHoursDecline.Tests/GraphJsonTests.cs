@@ -20,6 +20,80 @@ public sealed class GraphJsonTests
     }
 
     [Fact]
+    public void Objects_OfTheWrongKind_AreEmptyAndUnreadableAndTheRestIsRead()
+    {
+        var e = ReadEvent("""
+            {
+              "id": "evt-1",
+              "organizer": "x",
+              "start": 5,
+              "end": [1],
+              "responseStatus": "x",
+              "subject": "Planning"
+            }
+            """);
+
+        Assert.Equal("evt-1", e.Id);
+        Assert.Equal("Planning", e.Subject);
+        Assert.True(e.Organizer is { Unreadable: true, EmailAddress: null });
+        Assert.True(e.Start is { Unreadable: true, DateTime: null, TimeZone: null });
+        Assert.True(e.End is { Unreadable: true });
+        Assert.True(e.ResponseStatus is { Unreadable: true, Response: null });
+    }
+
+    [Fact]
+    public void Objects_Missing_AreNullAndReadObjectsAreReadable()
+    {
+        var e = ReadEvent("""{ "organizer": { "emailAddress": 5 }, "start": { "dateTime": "2026-12-12T15:30:00", "timeZone": "UTC" } }""");
+
+        Assert.Null(e.End);
+        Assert.Null(e.ResponseStatus);
+        Assert.False(e.Organizer!.Unreadable);
+        Assert.True(e.Organizer.EmailAddress is { Unreadable: true, Address: null });
+        Assert.False(e.Start!.Unreadable);
+        Assert.Equal("UTC", e.Start.TimeZone);
+    }
+
+    [Fact]
+    public void Page_NullItemsAreLeftOutAndOtherKindsAreUnreadableEvents()
+    {
+        var page = JsonSerializer.Deserialize(
+            """{ "value": [null, 5, "x", { "id": "evt-1" }, null] }""",
+            GraphJsonContext.Default.EventCollectionResponse)!;
+
+        Assert.Equal(3, page.Value!.Count);
+        Assert.All(page.Value.Take(2), e => Assert.True(e is { Unreadable: true, Id: null }));
+        Assert.Equal("evt-1", page.Value[2].Id);
+        Assert.False(page.Value[2].Unreadable);
+    }
+
+    [Theory]
+    [InlineData("5")]
+    [InlineData("\"x\"")]
+    [InlineData("{ \"id\": \"evt-1\" }")]
+    public void Page_ValueThatIsNotAList_HasNoItems(string value)
+    {
+        var page = JsonSerializer.Deserialize(
+            $$"""{ "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/calendarView?$skiptoken=p2", "value": {{value}} }""",
+            GraphJsonContext.Default.EventCollectionResponse)!;
+
+        Assert.Null(page.Value);
+        Assert.Equal("https://graph.microsoft.com/v1.0/me/calendarView?$skiptoken=p2", page.OdataNextLink);
+    }
+
+    [Fact]
+    public void WorkingHours_DaysOrZoneOfTheWrongKind_AreReadAsMissing()
+    {
+        var hours = JsonSerializer.Deserialize(
+            """{ "daysOfWeek": "monday", "startTime": "08:00:00", "timeZone": "UTC" }""",
+            GraphJsonContext.Default.MailboxWorkingHours)!;
+
+        Assert.Null(hours.DaysOfWeek);
+        Assert.Equal("08:00:00", hours.StartTime);
+        Assert.True(hours.TimeZone is { Unreadable: true, Name: null });
+    }
+
+    [Fact]
     public void Enum_UnknownValue_IsNullAndTheRestIsRead()
     {
         var e = ReadEvent("""{ "id": "evt-1", "type": "unknownFutureValue", "responseStatus": { "response": 3 } }""");
