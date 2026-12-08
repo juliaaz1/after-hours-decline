@@ -25,6 +25,7 @@ public static class SettingsLoader
     {
         SettingsDto dto;
         var errors = new List<string>();
+        var text = string.Empty;
         try
         {
             var deserializer = new StaticDeserializerBuilder(new SettingsYamlContext())
@@ -32,14 +33,24 @@ public static class SettingsLoader
                 .WithDuplicateKeyChecking()
                 .WithTypeInspector(inner => new SettingNameInspector(inner))
                 .WithNodeDeserializer(new ShapeCheck(), s => s.After<NullNodeDeserializer>())
+                .WithNodeTypeResolver(new TagCheck(), s => s.OnTop())
                 .Build();
-            var text = File.ReadAllText(path);
+            text = File.ReadAllText(path);
             dto = deserializer.Deserialize<SettingsDto?>(text) ?? new SettingsDto();
             CheckKeysHaveValues(text, errors);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new SettingsException([$"Cannot read settings file {path}: {ex.Message}"]);
+        }
+        catch (YamlException ex) when ((ex as TagMismatchException ?? ex.InnerException as TagMismatchException) is { } tag)
+        {
+            var key = KeyAt(text, tag.Start) ?? "A setting";
+            throw new SettingsException(
+            [
+                $"Cannot parse {path} at line {tag.Start.Line}, column {tag.Start.Column}: "
+                + $"{key} has a YAML tag that doesn't match its type. Remove the tag."
+            ]);
         }
         catch (YamlException ex)
         {
@@ -158,11 +169,68 @@ public static class SettingsLoader
         }
     }
 
+    // Returns the dotted name of the deepest key whose value contains the mark.
+    private static string? KeyAt(string text, Mark mark)
+    {
+        var stream = new YamlStream();
+        stream.Load(new StringReader(text));
+        return stream.Documents.FirstOrDefault()?.RootNode is YamlMappingNode root ? KeyAt(root, string.Empty, mark) : null;
+    }
+
+    private static string? KeyAt(YamlMappingNode mapping, string prefix, Mark mark)
+    {
+        foreach (var (key, value) in mapping.Children)
+        {
+            if (!Holds(value, mark))
+            {
+                continue;
+            }
+            var name = prefix + key;
+            return value is YamlMappingNode nested ? KeyAt(nested, name + ".", mark) ?? name : name;
+        }
+        return null;
+    }
+
+    private static bool Holds(YamlNode node, Mark mark) => node switch
+    {
+        YamlMappingNode mapping => mapping.Children.Any(c => Holds(c.Key, mark) || Holds(c.Value, mark)),
+        YamlSequenceNode sequence => sequence.Children.Any(c => Holds(c, mark)),
+        _ => node.Start.Index == mark.Index
+    };
+
     private enum NodeShape
     {
         Value,
         List,
         Mapping
+    }
+
+    private sealed class TagMismatchException(Mark start, Mark end) : YamlException(start, end, string.Empty);
+
+    // Throws when a core schema tag (str, int, float, bool) is on a value of another type. Other tags are left to YamlDotNet.
+    private sealed class TagCheck : INodeTypeResolver
+    {
+        public bool Resolve(NodeEvent? nodeEvent, ref Type currentType)
+        {
+            if (nodeEvent is not Scalar scalar || scalar.Tag.IsEmpty || scalar.Tag.IsNonSpecific)
+            {
+                return false;
+            }
+            var underlying = Nullable.GetUnderlyingType(currentType) ?? currentType;
+            var fits = underlying == typeof(object) || scalar.Tag.Value switch
+            {
+                Constants.YamlStrTag => underlying == typeof(string),
+                Constants.YamlIntTag => underlying == typeof(int),
+                Constants.YamlFloatTag => underlying == typeof(double),
+                Constants.YamlBoolTag => underlying == typeof(bool),
+                _ => true
+            };
+            if (!fits)
+            {
+                throw new TagMismatchException(scalar.Start, scalar.End);
+            }
+            return false;
+        }
     }
 
     private sealed class ShapeCheck : INodeDeserializer

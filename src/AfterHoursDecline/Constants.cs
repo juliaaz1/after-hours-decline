@@ -20,6 +20,10 @@ public static class Constants
     public const int MaxMessageChars = 1000;
     public const char EmailSeparator = '@';
     public static readonly string[] YamlNullScalars = ["", "~", "null", "Null", "NULL"];
+    public const string YamlStrTag = "tag:yaml.org,2002:str";
+    public const string YamlIntTag = "tag:yaml.org,2002:int";
+    public const string YamlFloatTag = "tag:yaml.org,2002:float";
+    public const string YamlBoolTag = "tag:yaml.org,2002:bool";
     public const string MicrosoftUtcZone = "tzone://Microsoft/Utc";
 
     public const string EncryptionKeyEnv = "AHD_ENCRYPTION_KEY";

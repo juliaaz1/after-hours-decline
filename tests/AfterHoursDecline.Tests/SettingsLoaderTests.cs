@@ -172,6 +172,30 @@ public sealed class SettingsLoaderTests
     }
 
     [Theory]
+    [InlineData("horizonDays: !!str 5", "line 1, column 14", "horizonDays")]
+    [InlineData("pollMinutes: !!float 5", "line 1, column 14", "pollMinutes")]
+    [InlineData("handleExistingInvites: !!str true", "line 1, column 24", "handleExistingInvites")]
+    [InlineData("message: !!int 5", "line 1, column 10", "message")]
+    [InlineData("pollMinutes: 5\nmaxResponsesPerRun: !!str 5", "line 2, column 21", "maxResponsesPerRun")]
+    [InlineData("allow:\n  domains: [!!int 5]", "line 2, column 13", "allow.domains")]
+    public void Load_TagThatDoesNotMatchTheType_NamesTheKey(string yaml, string location, string key)
+    {
+        var ex = Assert.Throws<SettingsException>(() => LoadText(yaml));
+
+        Assert.EndsWith(
+            $" at {location}: {key} has a YAML tag that doesn't match its type. Remove the tag.",
+            Assert.Single(ex.Errors));
+    }
+
+    [Theory]
+    [InlineData("horizonDays: !!int 5", 5)]
+    [InlineData("horizonDays: !!int '7'", 7)]
+    public void Load_TagThatMatchesTheType_IsRead(string yaml, int expected)
+    {
+        Assert.Equal(expected, LoadText(yaml).HorizonDays);
+    }
+
+    [Theory]
     [InlineData("horizonDay: 5", "line 1, column 1: Unknown setting 'horizonDay'.")]
     [InlineData("allow:\n  domain: [example.com]", "line 2, column 3: Unknown setting 'domain'.")]
     public void Load_UnknownKey_NamesTheKey(string yaml, string expected)
