@@ -201,6 +201,57 @@ public sealed class GraphClientTests
         });
     }
 
+    private static Task PostDecline(GraphClient client) =>
+        client.PostAsync(
+            "me/events/evt-1/decline",
+            new AnswerBody { SendResponse = true },
+            GraphJsonContext.Default.AnswerBody,
+            CancellationToken.None);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("1")]
+    public async Task Post_TooManyRequests_IsSentAgain(string? retryAfter)
+    {
+        var (client, handler, _) = Create(n => n == 1
+            ? new FakeResponse(HttpStatusCode.TooManyRequests, Unavailable, RetryAfter: retryAfter)
+            : FakeResponse.Accepted());
+
+        await PostDecline(client);
+
+        Assert.Equal(2, handler.Requests.Count(r => r.Method == HttpMethod.Post));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, null)]
+    [InlineData(HttpStatusCode.GatewayTimeout, null)]
+    [InlineData(HttpStatusCode.GatewayTimeout, "0")]
+    public async Task Post_UnavailableWithoutRetryAfterOrGatewayTimeout_IsSentOnceAndThrows(HttpStatusCode status, string? retryAfter)
+    {
+        var (client, handler, delays) = Create(n => n == 1
+            ? new FakeResponse(status, Unavailable, RetryAfter: retryAfter)
+            : FakeResponse.Accepted());
+
+        var ex = await Assert.ThrowsAsync<ODataError>(() => PostDecline(client));
+
+        Assert.Equal((int)status, ex.ResponseStatusCode);
+        Assert.Equal(1, handler.Requests.Count(r => r.Method == HttpMethod.Post));
+        Assert.Empty(delays);
+    }
+
+    [Fact]
+    public async Task Get_GatewayTimeoutWithoutRetryAfter_IsSentAgain()
+    {
+        var (client, handler, delays) = Create(n => n == 1
+            ? new FakeResponse(HttpStatusCode.GatewayTimeout, Unavailable)
+            : FakeResponse.Ok(EmptyPage));
+
+        await ReadPage(client);
+
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal([TimeSpan.FromSeconds(3)], delays);
+    }
+
     [Fact]
     public async Task Post_WritesPascalCaseBodyAsPlainJsonAndOmitsEmptyComment()
     {

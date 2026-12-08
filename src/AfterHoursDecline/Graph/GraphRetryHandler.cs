@@ -2,14 +2,15 @@ using System.Globalization;
 
 namespace AfterHoursDecline.Graph;
 
-// Sends the request again after a 429, 503 or 504, up to GraphMaxRetries times. The wait is the Retry-After header
-// (seconds or a date), or GraphRetryDelaySeconds doubled on each attempt, capped at GraphMaxRetryDelaySeconds.
+// Sends a GET again after a 429, 503 or 504, up to GraphMaxRetries times. Any other method is sent again only after
+// a 429, or a 503 with a Retry-After header. The wait is the Retry-After header (seconds or a date), or
+// GraphRetryDelaySeconds doubled on each attempt, capped at GraphMaxRetryDelaySeconds.
 public sealed class GraphRetryHandler(TimeProvider time, Func<TimeSpan, CancellationToken, Task> delay) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         var response = await base.SendAsync(request, ct);
-        for (var attempt = 1; attempt <= Constants.GraphMaxRetries && ShouldRetry(response); attempt++)
+        for (var attempt = 1; attempt <= Constants.GraphMaxRetries && ShouldRetry(request, response); attempt++)
         {
             var wait = RetryDelay(response, attempt);
             response.Dispose();
@@ -21,8 +22,16 @@ public sealed class GraphRetryHandler(TimeProvider time, Func<TimeSpan, Cancella
         return response;
     }
 
-    private static bool ShouldRetry(HttpResponseMessage response) =>
-        Constants.GraphRetryStatuses.Contains((int)response.StatusCode);
+    private static bool ShouldRetry(HttpRequestMessage request, HttpResponseMessage response)
+    {
+        var status = (int)response.StatusCode;
+        if (request.Method == HttpMethod.Get)
+        {
+            return Constants.GraphRetryStatuses.Contains(status);
+        }
+        return status == Constants.GraphTooManyRequestsStatus
+            || (status == Constants.GraphUnavailableStatus && response.Headers.Contains(Constants.GraphRetryAfterHeader));
+    }
 
     private TimeSpan RetryDelay(HttpResponseMessage response, int attempt)
     {

@@ -67,6 +67,8 @@ public static class Constants
     public const string GraphRetryAfterHeader = "Retry-After";
     public const string GraphRetryAttemptHeader = "Retry-Attempt";
     public static readonly int[] GraphRetryStatuses = [429, 503, 504];
+    public const int GraphTooManyRequestsStatus = 429;
+    public const int GraphUnavailableStatus = 503;
     public const int GraphMaxRetries = 3;
     public const int GraphRetryDelaySeconds = 3;
     public const int GraphMaxRetryDelaySeconds = 180;
