@@ -191,6 +191,34 @@ public sealed class GraphMailboxTests
         Assert.Single(handler.Requests);
     }
 
+    [Theory]
+    [InlineData("5")]
+    [InlineData("true")]
+    [InlineData("{ \"href\": \"https://graph.microsoft.com/v1.0/me/calendarView?$skiptoken=p2\" }")]
+    [InlineData("[\"https://graph.microsoft.com/v1.0/me/calendarView?$skiptoken=p2\"]")]
+    public async Task ReadPendingInvites_NextLinkThatIsNotText_ThrowsAndAnswersNothing(string nextLink)
+    {
+        var page = OneInvitePage(null).Replace("\"value\":", $"\"@odata.nextLink\": {nextLink}, \"value\":");
+        var (mailbox, handler, _) = Create((_, _) => FakeResponse.Ok(page));
+
+        var invalid = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None));
+        AssertNoInviteData(ErrorText.Describe(invalid));
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task ReadPendingInvites_NullNextLink_IsTheLastPage()
+    {
+        var page = OneInvitePage(null).Replace("\"value\":", "\"@odata.nextLink\": null, \"value\":");
+        var (mailbox, handler, _) = Create((_, _) => FakeResponse.Ok(page));
+
+        var invites = (await mailbox.ReadPendingInvitesAsync(From, To, CancellationToken.None)).Invites;
+
+        Assert.Single(invites);
+        Assert.Single(handler.Requests);
+    }
+
     [Fact]
     public async Task ReadPendingInvites_NextLinkWithUpperCaseGraphHost_IsFollowed()
     {

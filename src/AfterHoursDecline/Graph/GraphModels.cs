@@ -91,6 +91,7 @@ public sealed class ResponseStatus : GraphObject
 public sealed class EventCollectionResponse
 {
     [JsonPropertyName(Constants.GraphNextLinkField)]
+    [JsonConverter(typeof(NextLinkConverter))]
     public string? OdataNextLink { get; set; }
 
     [JsonConverter(typeof(LenientEventListConverter))]

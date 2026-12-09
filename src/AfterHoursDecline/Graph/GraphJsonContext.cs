@@ -214,3 +214,19 @@ internal sealed class LenientEventListConverter : JsonConverter<List<Event>?>
         writer.WriteEndArray();
     }
 }
+
+// Reads the next page link as text. Any other JSON kind except null throws InvalidDataException.
+internal sealed class NextLinkConverter : JsonConverter<string?>
+{
+    public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            throw new InvalidDataException("The calendar returned a next page link that is not text.");
+        }
+        return reader.GetString();
+    }
+
+    public override void Write(Utf8JsonWriter writer, string? value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value);
+}
