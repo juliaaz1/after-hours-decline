@@ -24,12 +24,24 @@ public sealed class GraphClient(HttpClient http)
             TimeProvider.System,
             Task.Delay);
 
+    // The client has no overall timeout. GraphRetryHandler limits each attempt.
     internal static HttpClient CreateHttpClient(
         IAccessTokenProvider tokens,
         HttpMessageHandler innerHandler,
         TimeProvider time,
-        Func<TimeSpan, CancellationToken, Task> delay) =>
-        new(new GraphAuthHandler(tokens) { InnerHandler = new GraphRetryHandler(time, delay) { InnerHandler = innerHandler } });
+        Func<TimeSpan, CancellationToken, Task> delay,
+        TimeSpan? attemptTimeout = null) =>
+        new(new GraphAuthHandler(tokens)
+        {
+            InnerHandler = new GraphRetryHandler(
+                time, delay, attemptTimeout ?? TimeSpan.FromSeconds(Constants.GraphAttemptTimeoutSeconds))
+            {
+                InnerHandler = innerHandler
+            }
+        })
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        };
 
     public Task<GraphResponse<T>> GetAsync<T>(string url, JsonTypeInfo<T> type, CancellationToken ct) where T : class =>
         SendGetAsync(NewRequest(HttpMethod.Get, url), type, ct);

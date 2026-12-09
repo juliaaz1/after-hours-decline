@@ -76,6 +76,7 @@ public static class Constants
     public const int GraphMaxRetries = 3;
     public const int GraphRetryDelaySeconds = 3;
     public const int GraphMaxRetryDelaySeconds = 180;
+    public const int GraphAttemptTimeoutSeconds = 100;
     public const int GraphMaxRedirects = 5;
     public const int GraphConnectionLifetimeMinutes = 1;
     public const string GraphItemNotFoundCode = "ErrorItemNotFound";

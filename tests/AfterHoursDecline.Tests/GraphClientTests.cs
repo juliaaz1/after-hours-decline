@@ -304,4 +304,88 @@ public sealed class GraphClientTests
         Assert.Equal("Not found.", ex.Error?.Message);
         Assert.DoesNotContain("Not found.", ex.Message);
     }
+
+    private sealed class HangingHandler(int hangingAttempts) : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            if (Calls <= hangingAttempts)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(EmptyPage) };
+        }
+    }
+
+    private static GraphClient CreateTimed(
+        HttpMessageHandler handler, TimeSpan attemptTimeout, Func<TimeSpan, CancellationToken, Task>? delay = null) =>
+        new(GraphClient.CreateHttpClient(
+            new FakeTokenProvider(), handler, new FixedTime(Now), delay ?? ((_, _) => Task.CompletedTask), attemptTimeout));
+
+    [Fact]
+    public void CreateHttpClient_HasNoOverallTimeout()
+    {
+        using var http = GraphClient.CreateHttpClient(new FakeTokenProvider());
+
+        Assert.Equal(Timeout.InfiniteTimeSpan, http.Timeout);
+        Assert.Equal(100, Constants.GraphAttemptTimeoutSeconds);
+    }
+
+    [Fact]
+    public async Task Get_AttemptThatHangs_TimesOutAfterTheAttemptTimeout()
+    {
+        var handler = new HangingHandler(hangingAttempts: 1);
+        var client = CreateTimed(handler, TimeSpan.FromMilliseconds(100));
+
+        var ex = await Assert.ThrowsAsync<TaskCanceledException>(() => ReadPage(client));
+
+        Assert.IsType<TimeoutException>(ex.InnerException);
+        Assert.Equal(1, handler.Calls);
+    }
+
+    [Fact]
+    public async Task Get_RetryWaitLongerThanTheAttemptTimeout_StillSucceeds()
+    {
+        var count = 0;
+        var handler = new FakeHttpHandler((_, _) => ++count == 1
+            ? new FakeResponse(HttpStatusCode.TooManyRequests, Unavailable, RetryAfter: "1")
+            : FakeResponse.Ok(EmptyPage));
+        var client = CreateTimed(
+            handler, TimeSpan.FromMilliseconds(150), (_, ct) => Task.Delay(TimeSpan.FromMilliseconds(400), ct));
+
+        var response = await ReadPage(client);
+
+        Assert.NotNull(response.Value);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Get_CallerCancelsDuringAnAttempt_IsCancelledNotTimedOut()
+    {
+        var handler = new HangingHandler(hangingAttempts: 1);
+        var client = CreateTimed(handler, TimeSpan.FromMinutes(5));
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            client.GetInUtcAsync("me/calendarView", GraphJsonContext.Default.EventCollectionResponse, cts.Token));
+
+        Assert.IsNotType<TimeoutException>(ex.InnerException);
+        Assert.True(cts.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task Get_CallerCancelsDuringARetryWait_IsCancelled()
+    {
+        var handler = new FakeHttpHandler((_, _) => new FakeResponse(HttpStatusCode.ServiceUnavailable, Unavailable, RetryAfter: "60"));
+        var client = CreateTimed(handler, TimeSpan.FromMinutes(5), Task.Delay);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            client.GetInUtcAsync("me/calendarView", GraphJsonContext.Default.EventCollectionResponse, cts.Token));
+
+        Assert.Single(handler.Requests);
+    }
 }

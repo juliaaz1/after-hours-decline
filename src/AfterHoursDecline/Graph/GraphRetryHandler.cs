@@ -4,12 +4,14 @@ namespace AfterHoursDecline.Graph;
 
 // Sends a GET again after a 429, 503 or 504, up to GraphMaxRetries times. Any other method is sent again only after
 // a 429, or a 503 with a Retry-After header. The wait is the Retry-After header (seconds or a date), or
-// GraphRetryDelaySeconds doubled on each attempt, capped at GraphMaxRetryDelaySeconds.
-public sealed class GraphRetryHandler(TimeProvider time, Func<TimeSpan, CancellationToken, Task> delay) : DelegatingHandler
+// GraphRetryDelaySeconds doubled on each attempt, capped at GraphMaxRetryDelaySeconds. Each attempt, including reading
+// the response body, has its own timeout; the waits between attempts don't count toward it.
+public sealed class GraphRetryHandler(
+    TimeProvider time, Func<TimeSpan, CancellationToken, Task> delay, TimeSpan attemptTimeout) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        var response = await base.SendAsync(request, ct);
+        var response = await SendAttemptAsync(request, ct);
         for (var attempt = 1; attempt <= Constants.GraphMaxRetries && ShouldRetry(request, response); attempt++)
         {
             var wait = RetryDelay(response, attempt);
@@ -17,9 +19,34 @@ public sealed class GraphRetryHandler(TimeProvider time, Func<TimeSpan, Cancella
             await delay(wait, ct);
             request.Headers.Remove(Constants.GraphRetryAttemptHeader);
             request.Headers.Add(Constants.GraphRetryAttemptHeader, attempt.ToString(CultureInfo.InvariantCulture));
-            response = await base.SendAsync(request, ct);
+            response = await SendAttemptAsync(request, ct);
         }
         return response;
+    }
+
+    private async Task<HttpResponseMessage> SendAttemptAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        attempt.CancelAfter(attemptTimeout);
+        HttpResponseMessage? response = null;
+        try
+        {
+            response = await base.SendAsync(request, attempt.Token);
+            await response.Content.LoadIntoBufferAsync(attempt.Token);
+            return response;
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested && attempt.IsCancellationRequested)
+        {
+            response?.Dispose();
+            throw new TaskCanceledException(
+                $"The request was canceled after the attempt timeout of {attemptTimeout.TotalSeconds} seconds.",
+                new TimeoutException(ex.Message, ex));
+        }
+        catch
+        {
+            response?.Dispose();
+            throw;
+        }
     }
 
     private static bool ShouldRetry(HttpRequestMessage request, HttpResponseMessage response)
