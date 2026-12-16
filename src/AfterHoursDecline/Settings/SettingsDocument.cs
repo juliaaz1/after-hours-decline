@@ -11,6 +11,7 @@ internal sealed class SettingsDocument
     public bool? HandleExistingInvites { get; set; }
     public int? MaxResponsesPerRun { get; set; }
     public AllowDto? Allow { get; set; }
+    public List<UnavailableDto?>? Unavailable { get; set; }
     public ConnectionDto? Connection { get; set; }
 }
 
@@ -19,6 +20,13 @@ internal sealed class AllowDto
     public List<string>? Organizers { get; set; }
     public List<string>? Domains { get; set; }
     public List<string>? TitleContains { get; set; }
+}
+
+internal sealed class UnavailableDto
+{
+    public List<string>? Days { get; set; }
+    public string? Start { get; set; }
+    public string? End { get; set; }
 }
 
 internal sealed class ConnectionDto

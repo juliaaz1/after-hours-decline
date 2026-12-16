@@ -32,6 +32,17 @@ allow:
   domains: []          # for example example.com; list each subdomain separately
   titleContains: []
 
+# Times that count as outside your working hours, even inside the hours Outlook
+# shows. Times use your Outlook time zone. Each entry covers one or more days,
+# from start until end on the same day. An end of 24:00 means the end of the day.
+# unavailable:
+#   - days: [mon, tue, wed, thu, fri]
+#     start: "12:00"
+#     end: "13:00"
+#   - days: [fri]
+#     start: "15:00"
+#     end: "24:00"
+
 # The Microsoft app to sign in with. An environment variable of the same purpose
 # (AHD_MS_CLIENT_ID, AHD_MS_TENANT) wins over these. Leave this out to use only
 # the environment variables.

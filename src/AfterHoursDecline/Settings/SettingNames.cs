@@ -16,6 +16,10 @@ public static class SettingNames
     public const string Organizers = "organizers";
     public const string Domains = "domains";
     public const string TitleContains = "titleContains";
+    public const string Unavailable = "unavailable";
+    public const string Days = "days";
+    public const string Start = "start";
+    public const string End = "end";
     public const string Connection = "connection";
     public const string MicrosoftClientId = "microsoftClientId";
     public const string MicrosoftTenant = "microsoftTenant";

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using NodaTime;
 using AfterHoursDecline.Settings;
 
 namespace AfterHoursDecline.Tests;
@@ -28,6 +29,32 @@ public sealed class SettingsWriterTests
 
         Assert.NotNull(expected.Connection);
         AssertSameSettings(expected, LoadText(yaml));
+    }
+
+    [Fact]
+    public void Unavailable_RoundTrips()
+    {
+        var doc = new SettingsDocument
+        {
+            Unavailable =
+            [
+                new UnavailableDto { Days = ["mon", "tue"], Start = "12:00", End = "13:00" },
+                new UnavailableDto { Days = ["fri"], Start = "15:00", End = "24:00" },
+                new UnavailableDto { Days = ["sat"], Start = "18:00", End = "00:00" }
+            ]
+        };
+
+        var yaml = SettingsWriter.ToYaml(doc);
+        var loaded = LoadText(yaml);
+
+        Assert.Contains("days: [mon, tue]", yaml);
+        Assert.Contains("start: \"12:00\"", yaml);
+        Assert.Equal(3, loaded.Unavailable.Count);
+        Assert.Equal(new HashSet<IsoDayOfWeek> { IsoDayOfWeek.Monday, IsoDayOfWeek.Tuesday }, loaded.Unavailable[0].Days);
+        Assert.Equal(new LocalTime(12, 0), loaded.Unavailable[0].Start);
+        Assert.Equal(new LocalTime(13, 0), loaded.Unavailable[0].End);
+        Assert.Null(loaded.Unavailable[1].End);
+        Assert.Null(loaded.Unavailable[2].End);
     }
 
     [Fact]
@@ -152,9 +179,12 @@ public sealed class SettingsWriterTests
     internal static string UncommentedExample()
     {
         var lines = File.ReadAllLines(ExamplePath()).ToList();
-        for (var i = lines.IndexOf("# connection:"); i < lines.Count && lines[i].StartsWith('#'); i++)
+        foreach (var first in new[] { "# unavailable:", "# connection:" })
         {
-            lines[i] = lines[i][2..];
+            for (var i = lines.IndexOf(first); i < lines.Count && lines[i].StartsWith('#'); i++)
+            {
+                lines[i] = lines[i][2..];
+            }
         }
         return string.Join("\n", lines);
     }
@@ -185,7 +215,7 @@ public sealed class SettingsWriterTests
         {
             nameof(DeclineSettings.HorizonDays), nameof(DeclineSettings.PollMinutes), nameof(DeclineSettings.Action),
             nameof(DeclineSettings.PartlyOutside), nameof(DeclineSettings.Message), nameof(DeclineSettings.HandleExistingInvites),
-            nameof(DeclineSettings.MaxResponsesPerRun), nameof(DeclineSettings.Allow), nameof(DeclineSettings.Connection)
+            nameof(DeclineSettings.MaxResponsesPerRun), nameof(DeclineSettings.Allow), nameof(DeclineSettings.Connection), nameof(DeclineSettings.Unavailable)
         };
         Assert.Equal(
             typeof(DeclineSettings).GetProperties().Select(p => p.Name).Order(),
@@ -202,5 +232,12 @@ public sealed class SettingsWriterTests
         Assert.Equal(expected.Allow.Domains, actual.Allow.Domains);
         Assert.Equal(expected.Allow.TitleContains, actual.Allow.TitleContains);
         Assert.Equal(expected.Connection, actual.Connection);
+        Assert.Equal(expected.Unavailable.Count, actual.Unavailable.Count);
+        for (var i = 0; i < expected.Unavailable.Count; i++)
+        {
+            Assert.Equal(expected.Unavailable[i].Days.Order(), actual.Unavailable[i].Days.Order());
+            Assert.Equal(expected.Unavailable[i].Start, actual.Unavailable[i].Start);
+            Assert.Equal(expected.Unavailable[i].End, actual.Unavailable[i].End);
+        }
     }
 }

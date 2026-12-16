@@ -86,7 +86,8 @@ internal static class SettingsFile
             return null;
         }
         var lists = new System.Collections.IList?[] { document.Allow?.Organizers, document.Allow?.Domains, document.Allow?.TitleContains };
-        return lists.Any(list => list is not null && list.Contains(null)) ? null : document;
+        var emptyItem = lists.Any(list => list is not null && list.Contains(null)) || document.Unavailable?.Contains(null) == true;
+        return emptyItem ? null : document;
     }
 
     // Saves only when the file's last write still equals expectedLastWrite (0 when it didn't exist) and the written file loads.

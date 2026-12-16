@@ -1,4 +1,6 @@
 using System.Runtime.Serialization;
+using NodaTime;
+using NodaTime.Text;
 using YamlDotNet.Core;
 using YamlDotNet.Core.Events;
 using YamlDotNet.RepresentationModel;
@@ -24,6 +26,8 @@ public sealed class SettingsException : Exception
 
 public static class SettingsLoader
 {
+    private static readonly LocalTimePattern TimePattern = LocalTimePattern.CreateWithInvariantCulture(Constants.UnavailableTimeFormat);
+
     public static DeclineSettings Load(string path) => Load(path, ReadText(path));
 
     internal static string ReadText(string path)
@@ -114,6 +118,8 @@ public static class SettingsLoader
                 + $"Put email addresses in {AllowField(SettingNames.Organizers)}.");
         }
 
+        var unavailable = ReadUnavailable(dto.Unavailable, errors);
+
         return new DeclineSettings(
             horizonDays,
             pollMinutes,
@@ -125,7 +131,78 @@ public static class SettingsLoader
             new AllowList(organizers, domains, titles),
             dto.Connection is { } connection
                 ? new ConnectionSettings(NullIfBlank(connection.MicrosoftClientId), NullIfBlank(connection.MicrosoftTenant))
-                : null);
+                : null)
+        {
+            Unavailable = unavailable
+        };
+    }
+
+    private static List<UnavailableBlock> ReadUnavailable(List<UnavailableDto?>? items, List<string> errors)
+    {
+        var result = new List<UnavailableBlock>();
+        for (var i = 0; i < (items?.Count ?? 0); i++)
+        {
+            var name = SettingNames.Item(SettingNames.Unavailable, i);
+            if (items![i] is not { } item)
+            {
+                errors.Add($"{name} has no value.");
+                continue;
+            }
+            var before = errors.Count;
+            var days = ReadDays(SettingNames.Field(name, SettingNames.Days), item.Days, errors);
+            var start = ReadTime(SettingNames.Field(name, SettingNames.Start), item.Start, errors);
+            var endText = item.End?.Trim();
+            var end = endText is Constants.EndOfDayTime or Constants.MidnightTime
+                ? null
+                : ReadTime(SettingNames.Field(name, SettingNames.End), item.End, errors);
+            if (start is { } from && end is { } to && to <= from)
+            {
+                errors.Add($"{SettingNames.Field(name, SettingNames.End)} must be later than start.");
+            }
+            if (errors.Count == before)
+            {
+                result.Add(new UnavailableBlock(days, start!.Value, end));
+            }
+        }
+        return result;
+    }
+
+    private static HashSet<IsoDayOfWeek> ReadDays(string name, List<string>? values, List<string> errors)
+    {
+        var days = new HashSet<IsoDayOfWeek>();
+        if (values is null || values.Count == 0)
+        {
+            errors.Add($"{name} has no days.");
+            return days;
+        }
+        foreach (var value in values)
+        {
+            if (value is not null && Constants.DayNames.TryGetValue(value.Trim(), out var day))
+            {
+                days.Add(day);
+            }
+            else
+            {
+                errors.Add($"{name} entry '{value}' is not a day. Use mon, tue, wed, thu, fri, sat or sun.");
+            }
+        }
+        return days;
+    }
+
+    private static LocalTime? ReadTime(string name, string? text, List<string> errors)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            errors.Add($"{name} is missing.");
+            return null;
+        }
+        var parsed = TimePattern.Parse(text.Trim());
+        if (parsed.Success)
+        {
+            return parsed.Value;
+        }
+        errors.Add($"{name} '{text}' is not a time like 09:00.");
+        return null;
     }
 
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

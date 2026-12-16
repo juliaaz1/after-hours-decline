@@ -27,6 +27,9 @@ public sealed record DeclineSettings(
     bool HandleExistingInvites,
     int MaxResponsesPerRun,
     AllowList Allow,
-    ConnectionSettings? Connection = null);
+    ConnectionSettings? Connection = null)
+{
+    public IReadOnlyList<UnavailableBlock> Unavailable { get; init; } = [];
+}
 
 public sealed record ConnectionSettings(string? MicrosoftClientId, string? MicrosoftTenant);

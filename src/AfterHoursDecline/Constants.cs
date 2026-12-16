@@ -1,3 +1,5 @@
+using NodaTime;
+
 namespace AfterHoursDecline;
 
 public static class Constants
@@ -41,6 +43,20 @@ public static class Constants
     public const int MinMaxResponsesPerRun = 1;
     public const int MaxMaxResponsesPerRun = 500;
     public const int MaxMessageChars = 1000;
+    public const string UnavailableTimeFormat = "HH':'mm";
+    public const string EndOfDayTime = "24:00";
+    public const string MidnightTime = "00:00";
+    public static readonly IReadOnlyDictionary<string, IsoDayOfWeek> DayNames =
+        new Dictionary<string, IsoDayOfWeek>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["mon"] = IsoDayOfWeek.Monday,
+            ["tue"] = IsoDayOfWeek.Tuesday,
+            ["wed"] = IsoDayOfWeek.Wednesday,
+            ["thu"] = IsoDayOfWeek.Thursday,
+            ["fri"] = IsoDayOfWeek.Friday,
+            ["sat"] = IsoDayOfWeek.Saturday,
+            ["sun"] = IsoDayOfWeek.Sunday
+        };
     public const char EmailSeparator = '@';
     public static readonly string[] YamlNullScalars = ["", "~", "null", "Null", "NULL"];
     public const string YamlStrTag = "tag:yaml.org,2002:str";

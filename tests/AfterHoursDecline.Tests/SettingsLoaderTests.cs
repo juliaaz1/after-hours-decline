@@ -1,4 +1,5 @@
 using AfterHoursDecline.Settings;
+using NodaTime;
 
 namespace AfterHoursDecline.Tests;
 
@@ -85,6 +86,47 @@ public sealed class SettingsLoaderTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void Unavailable_IsRead()
+    {
+        var settings = LoadText("""
+            unavailable:
+              - days: [Mon, tue]
+                start: "12:00"
+                end: "13:00"
+              - days: [fri]
+                start: "15:00"
+                end: "24:00"
+              - days: [sat]
+                start: "18:00"
+                end: "00:00"
+            """);
+        Assert.Equal(3, settings.Unavailable.Count);
+        Assert.Equal(new HashSet<IsoDayOfWeek> { IsoDayOfWeek.Monday, IsoDayOfWeek.Tuesday }, settings.Unavailable[0].Days);
+        Assert.Equal(new LocalTime(12, 0), settings.Unavailable[0].Start);
+        Assert.Equal(new LocalTime(13, 0), settings.Unavailable[0].End);
+        Assert.Null(settings.Unavailable[1].End);
+        Assert.Null(settings.Unavailable[2].End);
+    }
+
+    [Fact]
+    public void Unavailable_Absent_IsEmpty() => Assert.Empty(LoadText("").Unavailable);
+
+    [Theory]
+    [InlineData("- days: []\n  start: \"09:00\"\n  end: \"10:00\"", "unavailable[0].days has no days.")]
+    [InlineData("- days: [funday]\n  start: \"09:00\"\n  end: \"10:00\"", "unavailable[0].days entry 'funday' is not a day. Use mon, tue, wed, thu, fri, sat or sun.")]
+    [InlineData("- days: [mon]\n  end: \"10:00\"", "unavailable[0].start is missing.")]
+    [InlineData("- days: [mon]\n  start: \"9am\"\n  end: \"10:00\"", "unavailable[0].start '9am' is not a time like 09:00.")]
+    [InlineData("- days: [mon]\n  start: \"24:00\"\n  end: \"10:00\"", "unavailable[0].start '24:00' is not a time like 09:00.")]
+    [InlineData("- days: [mon]\n  start: \"10:00\"\n  end: \"10:00\"", "unavailable[0].end must be later than start.")]
+    [InlineData("- days: [mon]\n  start: \"10:00\"\n  end: \"09:00\"", "unavailable[0].end must be later than start.")]
+    public void Unavailable_BadEntry_NamesTheField(string list, string error)
+    {
+        Assert.Contains(error, ErrorFor("unavailable:\n" + Indent(list)));
+    }
+
+    private static string Indent(string text) => string.Join("\n", text.Split('\n').Select(line => "  " + line));
 
     private static DeclineSettings LoadText(string yaml)
     {

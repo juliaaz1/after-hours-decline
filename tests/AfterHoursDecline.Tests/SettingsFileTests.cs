@@ -45,6 +45,17 @@ public sealed class SettingsFileTests : IDisposable
     }
 
     [Fact]
+    public void Open_UnavailableWithEmptyItem_HasNoEditableDocument()
+    {
+        File.WriteAllText(_path, "unavailable:\n  -\n");
+
+        var result = SettingsFile.Open(_path);
+
+        Assert.Null(result.Document);
+        Assert.NotEmpty(result.Errors);
+    }
+
+    [Fact]
     public void Defaults_MatchTheExampleFile()
     {
         var expected = SettingsLoader.Load(SettingsWriterTests.ExamplePath());
