@@ -155,19 +155,19 @@ public sealed class SettingsBridgeTests : IDisposable
             problem,
             signIn);
 
-    private static byte[] Cache(DateTimeOffset savedAt, string clientId = ClientId) =>
+    private static byte[] Cache(DateTimeOffset savedAt, string clientId = ClientId, string realm = Tenant) =>
         Encoding.UTF8.GetBytes($$"""
             {
-              "Account": { "a": { "realm": "{{Tenant}}", "username": "someone@example.com" } },
+              "Account": { "a": { "realm": "{{realm}}", "username": "someone@example.com" } },
               "RefreshToken": { "r": { "client_id": "{{clientId}}", "secret": "sample-refresh-token" } },
-              "AccessToken": { "at": { "client_id": "{{clientId}}", "realm": "{{Tenant}}", "cached_at": "{{savedAt.ToUnixTimeSeconds()}}", "secret": "sample-access-token" } },
+              "AccessToken": { "at": { "client_id": "{{clientId}}", "realm": "{{realm}}", "cached_at": "{{savedAt.ToUnixTimeSeconds()}}", "secret": "sample-access-token" } },
               "IdToken": {},
               "AppMetadata": {}
             }
             """);
 
-    private void SaveSignIn(DateTimeOffset savedAt, string clientId = ClientId) =>
-        _fakeStores.Open(ProtectedTokenItem).Write(Cache(savedAt, clientId));
+    private void SaveSignIn(DateTimeOffset savedAt, string clientId = ClientId, string realm = Tenant) =>
+        _fakeStores.Open(ProtectedTokenItem).Write(Cache(savedAt, clientId, realm));
 
     [Fact]
     public async Task Ready_RepliesHello()
@@ -482,8 +482,20 @@ public sealed class SettingsBridgeTests : IDisposable
         AssertOk(reply, 10);
         Assert.True(Flag(reply, "signedIn"));
         Assert.Equal("someone@example.com", Text(reply, "username"));
+        Assert.False(Flag(reply, "personal"));
         Assert.False(reply.TryGetProperty("signIn", out _));
         Assert.Equal("2026-12-10T15:00:00Z", Text(reply, "hoursReadAtUtc"));
+    }
+
+    [Fact]
+    public async Task Account_PersonalSignIn_SaysPersonal()
+    {
+        SaveSignIn(Start.AddDays(-1), realm: "9188040d-6c67-4c5b-b112-36a304b66dad");
+
+        var reply = await Send(Bridge(), """{"id":10,"type":"account"}""");
+
+        AssertOk(reply, 10);
+        Assert.True(Flag(reply, "personal"));
     }
 
     [Fact]

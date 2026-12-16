@@ -38,6 +38,18 @@ public sealed class SavedMicrosoftSignInTests
     }
 
     [Fact]
+    public void Parse_ConsumerRealm_IsPersonal()
+    {
+        Assert.True(SavedMicrosoftSignIn.Parse(Cache(Consumers, App, 1765400000))!.IsPersonal);
+    }
+
+    [Fact]
+    public void Parse_WorkTenant_IsNotPersonal()
+    {
+        Assert.False(SavedMicrosoftSignIn.Parse(Cache(Tenant, App, 1765400000))!.IsPersonal);
+    }
+
+    [Fact]
     public void Parse_GivesUsername()
     {
         var saved = SavedMicrosoftSignIn.Parse(Cache(Tenant, App, 1765400000))!;

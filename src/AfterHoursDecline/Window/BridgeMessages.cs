@@ -58,6 +58,8 @@ internal sealed class BridgeReply
     public string? Username { get; set; }
     public string? Protection { get; set; }
     public bool? SignedIn { get; set; }
+    // Set only when signed in: true for a personal Microsoft account.
+    public bool? Personal { get; set; }
     // missing, expired or mismatch when the saved sign-in can't be used, else left out.
     public string? SignIn { get; set; }
     public string? HoursReadAtUtc { get; set; }

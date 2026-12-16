@@ -5,6 +5,9 @@
     const D = root.AhdDom;
     const h = D.h;
 
+    const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const EMAIL_NOTE = 'Enter an email address, like name@example.com.';
+
     const LISTS = [
         {
             field: 'organizers',
@@ -80,6 +83,11 @@
         function add() {
             const value = input.value.trim();
             if (value === '') {
+                input.focus();
+                return;
+            }
+            if (list.field === 'organizers' && !EMAIL_PATTERN.test(value)) {
+                note.textContent = EMAIL_NOTE;
                 input.focus();
                 return;
             }

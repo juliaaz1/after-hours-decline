@@ -28,6 +28,8 @@ public sealed class SavedMicrosoftSignIn
 
     public IReadOnlyList<string> Realms { get; }
 
+    public bool IsPersonal => Realms.Count > 0 && Realms.All(IsConsumerRealm);
+
     // Null when data is null or not a JSON object.
     public static SavedMicrosoftSignIn? Parse(byte[]? data)
     {
@@ -79,10 +81,13 @@ public sealed class SavedMicrosoftSignIn
     }
 
     // A personal account's realm is the personal-account tenant ID, or "consumers" when it signed in through that authority.
+    private static bool IsConsumerRealm(string realm) =>
+        realm.Equals(Constants.ConsumersRealm, StringComparison.OrdinalIgnoreCase)
+        || realm.Equals(Constants.ConsumersTenant, StringComparison.OrdinalIgnoreCase);
+
     private static bool TenantAllows(string tenant, string realm)
     {
-        var consumer = realm.Equals(Constants.ConsumersRealm, StringComparison.OrdinalIgnoreCase)
-            || realm.Equals(Constants.ConsumersTenant, StringComparison.OrdinalIgnoreCase);
+        var consumer = IsConsumerRealm(realm);
         if (tenant.Equals(Constants.CommonTenant, StringComparison.OrdinalIgnoreCase))
         {
             return true;

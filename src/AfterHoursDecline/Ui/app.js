@@ -399,6 +399,8 @@
         const view = accountCardView();
         status.className = 'account-status' + (view.tone ? ' ' + view.tone : '');
         status.textContent = view.text;
+        const a = state.account;
+        doc.querySelector('.account-name').textContent = a && a.personal ? 'Outlook account' : 'Work account';
     }
 
     function accountCardView() {

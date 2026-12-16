@@ -266,6 +266,7 @@ internal sealed class SettingsBridge(
             Username = saved?.Username,
             Protection = protection,
             SignedIn = saved?.HasAccount == true,
+            Personal = saved?.HasAccount == true ? saved.IsPersonal : null,
             SignIn = SignInProblem(saved, status),
             HoursReadAtUtc = status?.WorkingHours?.ReadAtUtc,
             ConnectionEnvironment = ConnectionEnvironment()

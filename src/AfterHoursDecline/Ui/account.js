@@ -70,7 +70,7 @@
         }
         return h('section', { class: 'card roomy account-card', 'aria-labelledby': 'account-title' }, [
             h('div', null, [
-                h('div', { class: 'account-title', id: 'account-title', text: 'Work account' }),
+                h('div', { class: 'account-title', id: 'account-title', text: a && a.personal ? 'Outlook account' : 'Work account' }),
                 a && a.username ? h('div', { class: 'account-user', text: a.username }) : null,
                 h('div', {
                     class: 'account-state' + (view.tone ? ' ' + view.tone : ''),
