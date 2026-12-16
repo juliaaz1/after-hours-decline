@@ -21,6 +21,15 @@
     const EXAMPLE_END = 17 * 60;
     const DAY_MINUTES = 24 * 60;
 
+    const DAYS = [
+        { value: 'mon', label: 'Mon' }, { value: 'tue', label: 'Tue' }, { value: 'wed', label: 'Wed' },
+        { value: 'thu', label: 'Thu' }, { value: 'fri', label: 'Fri' }, { value: 'sat', label: 'Sat' }, { value: 'sun', label: 'Sun' }
+    ];
+    const NEW_BLOCK = { days: ['mon', 'tue', 'wed', 'thu', 'fri'], start: '12:00', end: '13:00' };
+    const END_OF_DAY = '24:00';
+    const MIDNIGHT = '00:00';
+    const UNAVAILABLE = 'unavailable';
+
     function render(ctx) {
         return h('div', null, [
             h('h1', { text: 'Answers' }),
@@ -61,10 +70,127 @@
             : h('div', { text: 'Working hours appear here after the first check.' });
         return h('section', { class: 'card answers-hours', 'aria-label': 'Working hours' }, [
             h('div', { class: 'hours-line' }, [
-                line,
+                h('div', null, [line, h('div', { class: 'hours-note', text: 'These come from Outlook. Change them there.' })]),
                 h('button', { type: 'button', class: 'link', key: 'hours-help', onclick: function () { ctx.actions.openHelp(); } }, 'How to change them')
             ]),
-            timeline(ctx, hours)
+            timeline(ctx, hours),
+            unavailableSection(ctx)
+        ]);
+    }
+
+    function blocks(ctx) {
+        const list = ctx.state.doc[UNAVAILABLE];
+        return Array.isArray(list) ? list : [];
+    }
+
+    function dayList(block) {
+        return (Array.isArray(block.days) ? block.days : []).map(function (d) { return String(d).toLowerCase(); });
+    }
+
+    // "24:00" is shown as 00:00, and a To of 00:00 is saved as 24:00.
+    function shownEnd(value) {
+        return value === END_OF_DAY ? MIDNIGHT : (value == null ? '' : String(value));
+    }
+
+    function savedEnd(value) {
+        return value === MIDNIGHT ? END_OF_DAY : value;
+    }
+
+    // The blocks that fall on at least one working day, as minutes after midnight. Unknown working days count every block.
+    function shadedBlocks(ctx, hours) {
+        const working = hours && Array.isArray(hours.days)
+            ? hours.days.map(function (d) { return String(d).toLowerCase().slice(0, 3); })
+            : null;
+        const result = [];
+        blocks(ctx).forEach(function (block) {
+            const start = ctx.fmt.parseMinutes(block.start);
+            let end = ctx.fmt.parseMinutes(shownEnd(block.end));
+            if (end === 0) {
+                end = DAY_MINUTES;
+            }
+            const onWorkingDay = !working || dayList(block).some(function (d) { return working.indexOf(d) >= 0; });
+            if (onWorkingDay && !isNaN(start) && !isNaN(end) && end > start) {
+                result.push({ start: start, end: end });
+            }
+        });
+        return result;
+    }
+
+    function unavailableSection(ctx) {
+        const titleId = D.newId('u');
+        const list = blocks(ctx);
+        function change(mutate, focus) {
+            ctx.edit(mutate, { render: true, focus: focus, clearErrors: UNAVAILABLE });
+        }
+        function rows() {
+            return ctx.state.doc[UNAVAILABLE];
+        }
+        function add() {
+            change(function (d) {
+                d[UNAVAILABLE] = (Array.isArray(d[UNAVAILABLE]) ? d[UNAVAILABLE] : []).concat([{ days: NEW_BLOCK.days.slice(), start: NEW_BLOCK.start, end: NEW_BLOCK.end }]);
+            }, 'unavailable-day-' + list.length + '-mon');
+        }
+        function remove(index) {
+            change(function (d) { rows().splice(index, 1); },
+                list.length === 1 ? 'unavailable-add' : 'unavailable-remove-' + Math.min(index, list.length - 2));
+        }
+        return h('div', { class: 'unavailable', 'aria-labelledby': titleId, role: 'group' }, [
+            h('h2', { id: titleId, class: 'spaced', text: 'Unavailable hours' }),
+            h('p', { class: 'card-text', text: 'Time you can\u2019t take meetings, even inside your Outlook hours. Invites here get the same answer as invites outside your hours.' }),
+            list.map(function (block, i) { return unavailableRow(ctx, block, i, change, remove); }),
+            h('button', { type: 'button', class: 'btn outline', key: 'unavailable-add', onclick: add }, 'Add unavailable hours')
+        ]);
+    }
+
+    function unavailableRow(ctx, block, i, change, remove) {
+        const path = UNAVAILABLE + '[' + i + ']';
+        const errorId = D.newId('ue');
+        const picked = dayList(block);
+        function toggle(day) {
+            change(function (d) {
+                const row = d[UNAVAILABLE][i];
+                const now = dayList(row);
+                const next = now.indexOf(day) >= 0 ? now.filter(function (x) { return x !== day; }) : now.concat([day]);
+                row.days = DAYS.map(function (x) { return x.value; }).filter(function (x) { return next.indexOf(x) >= 0; });
+            }, 'unavailable-day-' + i + '-' + day);
+        }
+        function time(label, key, shown, setter) {
+            return D.field({
+                label: label,
+                plain: true,
+                type: 'time',
+                key: 'unavailable-' + key + '-' + i,
+                path: path + '.' + key,
+                errorId: errorId,
+                value: shown,
+                oninput: function (e) {
+                    const value = e.target.value;
+                    ctx.edit(function (d) { setter(d[UNAVAILABLE][i], value); }, { clearErrors: path });
+                }
+            });
+        }
+        return h('div', { class: 'unavailable-row', role: 'group', 'aria-label': 'Unavailable hours ' + (i + 1) }, [
+            h('div', { class: 'unavailable-line' }, [
+                h('div', { class: 'segmented', role: 'group', 'aria-label': 'Days', 'data-path': path + '.days', 'aria-describedby': errorId }, DAYS.map(function (day) {
+                    return h('button', {
+                        type: 'button',
+                        class: 'seg',
+                        key: 'unavailable-day-' + i + '-' + day.value,
+                        'aria-pressed': picked.indexOf(day.value) >= 0 ? 'true' : 'false',
+                        onclick: function () { toggle(day.value); }
+                    }, day.label);
+                })),
+                time('From', 'start', block.start, function (row, value) { row.start = value; }),
+                time('To', 'end', shownEnd(block.end), function (row, value) { row.end = savedEnd(value); }),
+                h('button', {
+                    type: 'button',
+                    class: 'chip-remove',
+                    key: 'unavailable-remove-' + i,
+                    'aria-label': 'Remove unavailable hours ' + (i + 1),
+                    onclick: function () { remove(i); }
+                }, h('span', { 'aria-hidden': 'true', text: '\u2715' }))
+            ]),
+            D.errorSlot([path, path + '.days', path + '.start', path + '.end'].join(' '), errorId)
         ]);
     }
 
@@ -110,9 +236,21 @@
         for (let m = from; m <= to; m += 120) {
             labels.push(h('span', { text: ctx.fmt.hour(m % DAY_MINUTES) }));
         }
+        const shade = h('div', { class: 'tl-shade' });
+        ctx.live(function () {
+            shade.textContent = '';
+            shadedBlocks(ctx, hours).forEach(function (b) {
+                const start = Math.max(b.start, from);
+                const end = Math.min(b.end, to);
+                if (end > start) {
+                    shade.appendChild(block('tl-unavailable', start, end - start));
+                }
+            });
+        });
         const drawing = h('div', { class: 'timeline', 'aria-hidden': 'true' }, [
             h('div', { class: 'tl-off' }),
             block('tl-hours', day.start, day.end - day.start),
+            shade,
             block('tl-event inside', insideStart, 30),
             partly,
             outside,

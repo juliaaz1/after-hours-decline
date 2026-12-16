@@ -111,6 +111,8 @@ h2.files-title { margin-bottom: 10px; }
 .timeline { position: relative; height: 64px; margin-top: 14px; }
 .tl-off { position: absolute; left: 0; right: 0; top: 10px; height: 40px; border-radius: 6px; background: repeating-linear-gradient(135deg, #CBD3E6 0 5px, #E3E8F2 5px 10px); }
 .tl-hours { position: absolute; top: 10px; height: 40px; background: #FFFFFF; border: 1px solid #B9C5D3; box-sizing: border-box; border-radius: 6px; }
+.tl-shade { position: absolute; left: 0; right: 0; top: 10px; height: 40px; }
+.tl-unavailable { position: absolute; top: 0; height: 40px; box-sizing: border-box; background: repeating-linear-gradient(135deg, rgba(203, 211, 230, 0.95) 0 5px, rgba(227, 232, 242, 0.95) 5px 10px); border-left: 1px solid #B9C5D3; border-right: 1px solid #B9C5D3; }
 .tl-event { position: absolute; top: 16px; height: 28px; box-sizing: border-box; border-radius: 5px; border: 1.5px solid #17212B; }
 .tl-event.inside { border-color: #2563C9; background: #EEF3FC; }
 .tl-event.decline { background: #17212B; }
@@ -123,6 +125,14 @@ h2.files-title { margin-bottom: 10px; }
 .segmented { display: inline-flex; flex-wrap: wrap; border: 1px solid #B9C5D3; border-radius: 8px; overflow: hidden; }
 .seg { min-height: 40px; padding: 0 16px; border: 0; border-left: 1px solid #B9C5D3; background: #FFFFFF; color: #2B3644; font-weight: 400; cursor: pointer; }
 .seg:first-child { border-left: 0; }
+.seg[aria-pressed="true"] { background: #163F82; color: #FFFFFF; font-weight: 600; }
+.seg[aria-pressed="true"]:focus-visible { outline-color: #FFFFFF; }
+.hours-note { margin-top: 2px; font-size: 14px; color: #4F5B69; }
+.unavailable { margin-top: 24px; padding-top: 16px; border-top: 1px solid #D5DCE4; }
+.unavailable-row { margin-bottom: 14px; }
+.unavailable-line { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; }
+.unavailable-line .seg { padding: 0 12px; }
+.unavailable-line .input { width: 130px; }
 .seg[aria-checked="true"] { background: #163F82; color: #FFFFFF; font-weight: 600; }
 .seg:focus-visible { outline: 2px solid #2563C9; outline-offset: -4px; }
 .seg[aria-checked="true"]:focus-visible { outline-color: #FFFFFF; }

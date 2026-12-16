@@ -290,6 +290,23 @@ public sealed class SettingsBridgeTests : IDisposable
     }
 
     [Fact]
+    public async Task Validate_UnavailableEndBeforeStart_NamesTheRow()
+    {
+        var reply = await Send(Bridge(), """{"id":6,"type":"validate","document":{"unavailable":[{"days":["mon"],"start":"13:00","end":"12:00"}]}}""");
+        AssertOk(reply, 6);
+        var error = Assert.Single(reply.GetProperty("errors").EnumerateArray());
+        Assert.Equal("unavailable[0].end", Text(error, "path"));
+    }
+
+    [Fact]
+    public async Task Validate_UnavailableBlock_HasNoErrors()
+    {
+        var reply = await Send(Bridge(), """{"id":6,"type":"validate","document":{"unavailable":[{"days":["mon","fri"],"start":"12:00","end":"24:00"}]}}""");
+        AssertOk(reply, 6);
+        Assert.Empty(reply.GetProperty("errors").EnumerateArray());
+    }
+
+    [Fact]
     public async Task Validate_NoAppId_NamesTheField()
     {
         _env.Clear();

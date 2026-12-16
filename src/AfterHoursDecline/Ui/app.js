@@ -269,7 +269,7 @@
         if (head === '') {
             return '';
         }
-        if (head === 'action' || head === 'partlyOutside' || head === 'message') {
+        if (head === 'action' || head === 'partlyOutside' || head === 'message' || head === 'unavailable') {
             return 'answers';
         }
         if (head === 'allow') {
@@ -285,6 +285,8 @@
         [/ is -?\d+ but must be between (-?\d+) and (-?\d+)\.$/, function (m) { return 'Use a number from ' + m[1] + ' to ' + m[2] + '.'; }],
         [/^message is (\d+) characters but must be at most (\d+)\.$/, function (m) { return 'Use at most ' + m[2] + ' characters. This message has ' + m[1] + '.'; }],
         [/^allow\.domains entry '(.*)' must be a domain without/, function (m) { return m[1] + ' is an email address. Add it under People, or enter only the part after the @.'; }],
+        [/\.days has no days\.$/, function () { return 'Pick at least one day.'; }],
+        [/\.end must be later than start\.$/, function () { return 'Pick an end time after the start.'; }],
         [/ has an empty entry\.$/, function () { return 'Remove the empty entry.'; }],
         [/ '.*' is not one of: /, function () { return 'Pick one of the choices.'; }],
         [/ has no value\.$/, function () { return 'Fill this in.'; }]
