@@ -129,9 +129,10 @@ h2.files-title { margin-bottom: 10px; }
 .seg[aria-pressed="true"]:focus-visible { outline-color: #FFFFFF; }
 .hours-note { margin-top: 2px; font-size: 14px; color: #4F5B69; }
 .unavailable { margin-top: 24px; padding-top: 16px; border-top: 1px solid #D5DCE4; }
-.unavailable-row { margin-bottom: 14px; }
+.unavailable-row { margin-bottom: 24px; }
+.unavailable-row > .segmented { margin-bottom: 12px; }
 .unavailable-line { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; }
-.unavailable-line .seg { padding: 0 12px; }
+.unavailable-row .seg { padding: 0 12px; }
 .unavailable-line .input { width: 130px; }
 .seg[aria-checked="true"] { background: #163F82; color: #FFFFFF; font-weight: 600; }
 .seg:focus-visible { outline: 2px solid #2563C9; outline-offset: -4px; }

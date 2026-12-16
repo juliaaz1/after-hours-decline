@@ -96,11 +96,11 @@
         return value === MIDNIGHT ? END_OF_DAY : value;
     }
 
-    // The blocks that fall on at least one working day, as minutes after midnight. Unknown working days count every block.
+    // The blocks that fall on every working day, as minutes after midnight. Unknown working days count as Monday to Friday.
     function shadedBlocks(ctx, hours) {
         const working = hours && Array.isArray(hours.days)
             ? hours.days.map(function (d) { return String(d).toLowerCase().slice(0, 3); })
-            : null;
+            : NEW_BLOCK.days;
         const result = [];
         blocks(ctx).forEach(function (block) {
             const start = ctx.fmt.parseMinutes(block.start);
@@ -108,8 +108,9 @@
             if (end === 0) {
                 end = DAY_MINUTES;
             }
-            const onWorkingDay = !working || dayList(block).some(function (d) { return working.indexOf(d) >= 0; });
-            if (onWorkingDay && !isNaN(start) && !isNaN(end) && end > start) {
+            const days = dayList(block);
+            const everyWorkingDay = working.length > 0 && working.every(function (d) { return days.indexOf(d) >= 0; });
+            if (everyWorkingDay && !isNaN(start) && !isNaN(end) && end > start) {
                 result.push({ start: start, end: end });
             }
         });
@@ -172,16 +173,16 @@
             });
         }
         return h('div', { class: 'unavailable-row', role: 'group', 'aria-label': 'Unavailable hours ' + (i + 1) }, [
+            h('div', { class: 'segmented', role: 'group', 'aria-label': 'Days', 'data-path': path + '.days', 'aria-describedby': errorId }, DAYS.map(function (day) {
+                return h('button', {
+                    type: 'button',
+                    class: 'seg',
+                    key: 'unavailable-day-' + i + '-' + day.value,
+                    'aria-pressed': picked.indexOf(day.value) >= 0 ? 'true' : 'false',
+                    onclick: function () { toggle(day.value); }
+                }, day.label);
+            })),
             h('div', { class: 'unavailable-line' }, [
-                h('div', { class: 'segmented', role: 'group', 'aria-label': 'Days', 'data-path': path + '.days', 'aria-describedby': errorId }, DAYS.map(function (day) {
-                    return h('button', {
-                        type: 'button',
-                        class: 'seg',
-                        key: 'unavailable-day-' + i + '-' + day.value,
-                        'aria-pressed': picked.indexOf(day.value) >= 0 ? 'true' : 'false',
-                        onclick: function () { toggle(day.value); }
-                    }, day.label);
-                })),
                 time('From', 'start', block.start, function (row, value) { row.start = value; }),
                 time('To', 'end', shownEnd(block.end), function (row, value) { row.end = savedEnd(value); }),
                 h('button', {
