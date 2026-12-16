@@ -906,6 +906,23 @@ public sealed class DeclineRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task RunOnce_SeriesInsideAnUnavailableBlock_AnswersTheSeriesOnce()
+    {
+        WriteMarker(MarkerTime);
+        var lunch = new UnavailableBlock(
+            new HashSet<IsoDayOfWeek>(MondayToFriday.Days), new LocalTime(12, 0), new LocalTime(13, 0));
+        var settings = Settings() with { Unavailable = [lunch] };
+        var mondays = Series("evt-lunch-master", 12, Period.FromDays(1), day => day.DayOfWeek == IsoDayOfWeek.Monday);
+        _mailbox.Invites.AddRange(mondays);
+
+        var result = await Runner(settings).RunOnceAsync(false, CancellationToken.None);
+
+        Assert.True(mondays.Count > 4);
+        Assert.Equal(new RunResult(1, 0, 0, false), Counts(result));
+        Assert.Equal(["evt-lunch-master"], _mailbox.SeriesAnswered);
+    }
+
+    [Fact]
     public async Task RunOnce_WeeklySeries_SendsOneAnswerForTheSeries()
     {
         WriteMarker(MarkerTime);

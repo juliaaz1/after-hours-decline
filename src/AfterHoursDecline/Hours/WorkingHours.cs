@@ -1,4 +1,3 @@
-using AfterHoursDecline.Settings;
 using NodaTime;
 
 namespace AfterHoursDecline.Hours;
@@ -89,7 +88,8 @@ public sealed record WorkingHours(IReadOnlySet<IsoDayOfWeek> Days, LocalTime Sta
                     continue;
                 }
                 var blockStart = (day + block.Start).InZoneLeniently(Zone).ToInstant();
-                var endDay = block.End is null ? day.PlusDays(1) : day;
+                var runsToEndOfDay = block.End is null || block.End == LocalTime.Midnight;
+                var endDay = runsToEndOfDay ? day.PlusDays(1) : day;
                 var blockEnd = (endDay + (block.End ?? LocalTime.Midnight)).InZoneLeniently(Zone).ToInstant();
                 if (blockEnd > blockStart)
                 {

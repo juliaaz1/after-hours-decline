@@ -122,16 +122,18 @@
         function change(mutate, focus) {
             ctx.edit(mutate, { render: true, focus: focus, clearErrors: UNAVAILABLE });
         }
-        function rows() {
-            return ctx.state.doc[UNAVAILABLE];
-        }
         function add() {
             change(function (d) {
                 d[UNAVAILABLE] = (Array.isArray(d[UNAVAILABLE]) ? d[UNAVAILABLE] : []).concat([{ days: NEW_BLOCK.days.slice(), start: NEW_BLOCK.start, end: NEW_BLOCK.end }]);
             }, 'unavailable-day-' + list.length + '-mon');
         }
         function remove(index) {
-            change(function (d) { rows().splice(index, 1); },
+            change(function (d) {
+                    d[UNAVAILABLE].splice(index, 1);
+                    if (d[UNAVAILABLE].length === 0) {
+                        delete d[UNAVAILABLE];
+                    }
+                },
                 list.length === 1 ? 'unavailable-add' : 'unavailable-remove-' + Math.min(index, list.length - 2));
         }
         return h('div', { class: 'unavailable', 'aria-labelledby': titleId, role: 'group' }, [
@@ -227,8 +229,23 @@
             el.style.width = (length / width * 100) + '%';
             return el;
         }
-        const insideStart = day.start + Math.min(60, Math.floor((day.end - day.start) / 4));
+        const shaded = shadedBlocks(ctx, hours);
+        function touched(start, end) {
+            return shaded.some(function (b) { return b.start < end && b.end > start; });
+        }
+        let insideStart = day.start + Math.min(60, Math.floor((day.end - day.start) / 4));
+        if (touched(insideStart, insideStart + 30)) {
+            let slot = Math.ceil(day.start / 30) * 30;
+            while (slot + 30 <= day.end && touched(slot, slot + 30)) {
+                slot += 30;
+            }
+            insideStart = slot + 30 <= day.end ? slot : null;
+        }
         const partlyStart = day.end - 30;
+        let partlyShown = false;
+        for (let m = partlyStart; m < day.end && !partlyShown; m++) {
+            partlyShown = !shaded.some(function (b) { return b.start <= m && b.end > m; });
+        }
         const outsideStart = day.end + 180 <= to ? day.end + 120 : day.start - 90 >= from ? day.start - 90 : null;
         const partly = block('tl-event', partlyStart, 60);
         const outside = outsideStart == null ? null : block('tl-event', outsideStart, 60);
@@ -251,8 +268,8 @@
             h('div', { class: 'tl-off' }),
             block('tl-hours', day.start, day.end - day.start),
             shade,
-            block('tl-event inside', insideStart, 30),
-            partly,
+            insideStart == null ? null : block('tl-event inside', insideStart, 30),
+            partlyShown ? partly : null,
             outside,
             h('div', { class: 'tl-labels' }, labels)
         ]);
@@ -271,11 +288,11 @@
         return h('div', null, [
             drawing,
             h('div', { class: 'examples' }, [
-                h('div', null, [
+                insideStart == null ? null : h('div', null, [
                     h('div', { class: 'example-title', text: ctx.fmt.minutes(insideStart) + ' Planning' }),
                     h('div', { class: 'example-text', text: 'Inside your hours: no answer' })
                 ]),
-                h('div', null, [
+                !partlyShown ? null : h('div', null, [
                     h('div', { class: 'example-title', text: ctx.fmt.minutes(partlyStart) + ' Vendor call' }),
                     partlyText
                 ]),

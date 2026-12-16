@@ -287,6 +287,8 @@
         [/^allow\.domains entry '(.*)' must be a domain without/, function (m) { return m[1] + ' is an email address. Add it under People, or enter only the part after the @.'; }],
         [/\.days has no days\.$/, function () { return 'Pick at least one day.'; }],
         [/\.end must be later than start\.$/, function () { return 'Pick an end time after the start.'; }],
+        [/\.(start|end) is missing\.$/, function () { return 'Pick a time.'; }],
+        [/\.(start|end) '.*' is not a time like 09:00\.$/, function () { return 'Enter a time like 09:00.'; }],
         [/ has an empty entry\.$/, function () { return 'Remove the empty entry.'; }],
         [/ '.*' is not one of: /, function () { return 'Pick one of the choices.'; }],
         [/ has no value\.$/, function () { return 'Fill this in.'; }]

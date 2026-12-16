@@ -172,6 +172,15 @@ public sealed class WorkingHoursTests
     }
 
     [Fact]
+    public void Block_EndingAtMidnight_RunsToTheEndOfTheDay()
+    {
+        var friday = new UnavailableBlock(new HashSet<IsoDayOfWeek> { IsoDayOfWeek.Friday }, new LocalTime(15, 0), LocalTime.Midnight);
+        var hours = NineToFive() with { Unavailable = [friday] };
+        Assert.False(hours.Contains(At(12, 18, 16, 0)));
+        Assert.True(hours.Contains(At(12, 17, 16, 0)));
+    }
+
+    [Fact]
     public void OvernightHours_BlockCutsOnlyItsOwnDay()
     {
         var night = new WorkingHours(new HashSet<IsoDayOfWeek>(Weekdays), new LocalTime(22, 0), new LocalTime(6, 0), Pacific)
@@ -181,6 +190,16 @@ public sealed class WorkingHoursTests
         Assert.False(night.Contains(At(12, 15, 5, 0)));
         Assert.True(night.Contains(At(12, 15, 3, 0)));
         Assert.True(night.Contains(At(12, 16, 5, 0)));
+    }
+
+    [Fact]
+    public void OvernightHours_InsideDuration_LeavesOutTheBlockOnTheMorningSide()
+    {
+        var night = new WorkingHours(new HashSet<IsoDayOfWeek>(Weekdays), new LocalTime(22, 0), new LocalTime(6, 0), Pacific)
+        {
+            Unavailable = [new UnavailableBlock(new HashSet<IsoDayOfWeek> { IsoDayOfWeek.Tuesday }, new LocalTime(4, 0), new LocalTime(6, 0))]
+        };
+        Assert.Equal(Duration.FromHours(6), night.InsideDuration(At(12, 14, 22, 0), At(12, 15, 6, 0)));
     }
 
     [Fact]

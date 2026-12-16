@@ -119,11 +119,19 @@ public sealed class SettingsLoaderTests
     [InlineData("- days: [mon]\n  end: \"10:00\"", "unavailable[0].start is missing.")]
     [InlineData("- days: [mon]\n  start: \"9am\"\n  end: \"10:00\"", "unavailable[0].start '9am' is not a time like 09:00.")]
     [InlineData("- days: [mon]\n  start: \"24:00\"\n  end: \"10:00\"", "unavailable[0].start '24:00' is not a time like 09:00.")]
+    [InlineData("- days: [mon]\n  start: \"10:00\"\n  end: \"9am\"", "unavailable[0].end '9am' is not a time like 09:00.")]
+    [InlineData("- days: [mon]\n  start: \"10:00\"", "unavailable[0].end is missing.")]
     [InlineData("- days: [mon]\n  start: \"10:00\"\n  end: \"10:00\"", "unavailable[0].end must be later than start.")]
     [InlineData("- days: [mon]\n  start: \"10:00\"\n  end: \"09:00\"", "unavailable[0].end must be later than start.")]
     public void Unavailable_BadEntry_NamesTheField(string list, string error)
     {
         Assert.Contains(error, ErrorFor("unavailable:\n" + Indent(list)));
+    }
+
+    [Fact]
+    public void Unavailable_NullItem_NamesTheItem()
+    {
+        Assert.Contains("unavailable[0] has no value.", ErrorFor("unavailable:\n  -\n"));
     }
 
     private static string Indent(string text) => string.Join("\n", text.Split('\n').Select(line => "  " + line));

@@ -87,8 +87,11 @@ public sealed class InviteDecider(DeclineSettings settings)
         return new(OutsideDecision(), DecisionReason.NotWorkingDay);
     }
 
-    private DecisionExplanation Outside(Invite invite, WorkingHours hours) =>
-        new(OutsideDecision(), IsInsideIgnoringBlocks(invite, hours) ? DecisionReason.Unavailable : OutsideReason(invite, hours));
+    private DecisionExplanation Outside(Invite invite, WorkingHours hours)
+    {
+        var plain = hours with { Unavailable = [] };
+        return new(OutsideDecision(), IsInsideIgnoringBlocks(invite, plain) ? DecisionReason.Unavailable : OutsideReason(invite, plain));
+    }
 
     private static bool IsInsideIgnoringBlocks(Invite invite, WorkingHours hours) =>
         invite.End == invite.Start

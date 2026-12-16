@@ -1,3 +1,5 @@
+using AfterHoursDecline.Hours;
+
 namespace AfterHoursDecline.Settings;
 
 public enum ResponseAction
