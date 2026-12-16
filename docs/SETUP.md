@@ -280,9 +280,9 @@ unavailable:
 
 - Times use your Outlook time zone.
 - Days are `mon`, `tue`, `wed`, `thu`, `fri`, `sat` and `sun`, in any case.
-- Each block stays within one day. An `end` of `24:00` or `00:00` means the end of the day. The window's time box shows it as 12:00 AM.
+- Each block stays within one day. An `end` of `24:00` or `00:00` means the end of the day. The window's time box shows it as midnight.
 - Overlapping blocks are fine.
-- An invite entirely in unavailable or other outside time gets the answer you chose for `action`. An invite partly in it follows `partlyOutside`. The Preview page gives the reason "During your unavailable hours."
+- An invite with no time left in your working hours gets the answer for `action`. One with some time left follows `partlyOutside`. When a block is what puts it outside, Preview says "During your unavailable hours."
 - All-day invites are not changed by blocks.
 - The [allow list](#the-allow-list) still wins.
 
