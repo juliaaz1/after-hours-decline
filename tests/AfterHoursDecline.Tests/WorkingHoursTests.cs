@@ -1,4 +1,5 @@
 using AfterHoursDecline.Hours;
+using AfterHoursDecline.Settings;
 using NodaTime;
 
 namespace AfterHoursDecline.Tests;
@@ -133,5 +134,65 @@ public sealed class WorkingHoursTests
         Assert.Equal(Duration.FromHours(1), everyDay.InsideDuration(At(3, 8, 8), At(3, 8, 9)));
         Assert.Equal(Duration.FromHours(1), everyDay.InsideDuration(At(11, 1, 8), At(11, 1, 9)));
         Assert.Equal(Duration.FromHours(9), everyDay.InsideDuration(At(3, 8, 0), At(3, 9, 0)));
+    }
+
+    private static readonly UnavailableBlock Lunch = new(new HashSet<IsoDayOfWeek>(Weekdays), new LocalTime(12, 0), new LocalTime(13, 0));
+
+    [Fact]
+    public void Contains_InsideABlock_IsFalse()
+    {
+        var hours = NineToFive() with { Unavailable = [Lunch] };
+        Assert.False(hours.Contains(At(12, 14, 12, 30)));
+        Assert.True(hours.Contains(At(12, 14, 13, 0)));
+        Assert.True(hours.Contains(At(12, 14, 11, 59)));
+    }
+
+    [Fact]
+    public void InsideDuration_LeavesOutABlock()
+    {
+        var hours = NineToFive() with { Unavailable = [Lunch] };
+        Assert.Equal(Duration.FromMinutes(60), hours.InsideDuration(At(12, 14, 11, 30), At(12, 14, 13, 30)));
+    }
+
+    [Fact]
+    public void InsideDuration_OverlappingBlocks_SubtractOnce()
+    {
+        var late = new UnavailableBlock(new HashSet<IsoDayOfWeek> { IsoDayOfWeek.Monday }, new LocalTime(12, 30), new LocalTime(14, 0));
+        var hours = NineToFive() with { Unavailable = [Lunch, late] };
+        Assert.Equal(Duration.FromHours(6), hours.InsideDuration(At(12, 14, 9, 0), At(12, 14, 17, 0)));
+    }
+
+    [Fact]
+    public void Block_ToEndOfDay_CutsTheRestOfTheDay()
+    {
+        var friday = new UnavailableBlock(new HashSet<IsoDayOfWeek> { IsoDayOfWeek.Friday }, new LocalTime(15, 0), null);
+        var hours = NineToFive() with { Unavailable = [friday] };
+        Assert.False(hours.Contains(At(12, 18, 16, 0)));
+        Assert.True(hours.Contains(At(12, 17, 16, 0)));
+    }
+
+    [Fact]
+    public void OvernightHours_BlockCutsOnlyItsOwnDay()
+    {
+        var night = new WorkingHours(new HashSet<IsoDayOfWeek>(Weekdays), new LocalTime(22, 0), new LocalTime(6, 0), Pacific)
+        {
+            Unavailable = [new UnavailableBlock(new HashSet<IsoDayOfWeek> { IsoDayOfWeek.Tuesday }, new LocalTime(4, 0), new LocalTime(6, 0))]
+        };
+        Assert.False(night.Contains(At(12, 15, 5, 0)));
+        Assert.True(night.Contains(At(12, 15, 3, 0)));
+        Assert.True(night.Contains(At(12, 16, 5, 0)));
+    }
+
+    [Fact]
+    public void Block_OnADstChangeDay_DoesNotThrow()
+    {
+        var sunday = new UnavailableBlock(new HashSet<IsoDayOfWeek> { IsoDayOfWeek.Sunday }, new LocalTime(1, 30), new LocalTime(3, 30));
+        var hours = new WorkingHours(new HashSet<IsoDayOfWeek> { IsoDayOfWeek.Sunday }, new LocalTime(0, 0), new LocalTime(6, 0), Pacific)
+        {
+            Unavailable = [sunday]
+        };
+        var start = new LocalDateTime(2026, 3, 8, 0, 0).InZoneStrictly(Pacific).ToInstant();
+        var end = new LocalDateTime(2026, 3, 8, 6, 0).InZoneStrictly(Pacific).ToInstant();
+        Assert.Equal(Duration.FromHours(4), hours.InsideDuration(start, end));
     }
 }
