@@ -32,6 +32,7 @@ Outlook's own options don't cover it ([1](https://learn.microsoft.com/en-us/answ
 Every few minutes it:
 
 - reads the working hours you already set in Outlook (days, start, end and time zone), so there is nothing to set up twice
+- counts any unavailable hours you add in the app, such as a lunch break, a late start or an early Friday, as time outside your working hours (nothing is written to Outlook)
 - looks at the meeting invites you haven't answered yet
 - declines the ones that fall completely outside your working hours, with an optional short note to the organizer
 - for a recurring series, answers only the occurrences outside your hours and leaves the rest for you
@@ -126,6 +127,9 @@ Yes. Teams meetings are calendar invites, and the service works on your calendar
 
 **Does it work with a personal Outlook.com account?**
 Yes. It works with work and school accounts and with Outlook.com. See [docs/SETUP.md](docs/SETUP.md) for the one setting an Outlook.com account needs.
+
+**Can I block time my company's Outlook hours don't show?**
+Yes. Add unavailable hours on the Answers page of the settings window, or an `unavailable` list in `settings.yaml`. An invite in that time is handled like one outside your working hours. Your Outlook calendar and working hours stay as they are. See [docs/SETUP.md](docs/SETUP.md#unavailable-hours).
 
 **Can I keep meetings from my manager or my own company?**
 Yes. Put their email address, their domain or a word from the meeting title in the `allow` list, and the service never answers those invites.

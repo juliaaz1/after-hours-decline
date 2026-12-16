@@ -23,7 +23,7 @@ Most people can set everything up in the settings window. It edits `settings.yam
 
 The window has five pages:
 
-- Answers shows the working hours the service read from Outlook, with a link to [Working hours](#working-hours) that says how to change them, and a drawing of a day with three example invites. You choose what happens to an invite entirely outside your hours (Decline or Answer tentative) and to one partly outside them (Leave alone, Tentative or Decline). The message to the organizer goes with every answer, up to 1000 characters. Leave it empty to send no message.
+- Answers shows the working hours the service read from Outlook, with a link to [Working hours](#working-hours) that says how to change them, and a drawing of a day with three example invites. Under them, Unavailable hours holds your own blocks of time (see [Unavailable hours](#unavailable-hours)). You choose what happens to an invite entirely outside your hours (Decline or Answer tentative) and to one partly outside them (Leave alone, Tentative or Decline). The message to the organizer goes with every answer, up to 1000 characters. Leave it empty to send no message.
 - Never answer holds the [allow list](#the-allow-list) as three lists: People (email addresses), Organizations (email domains, with each subdomain on its own line) and Titles (words in the invite title). Matching ignores upper and lower case.
 - Preview lists what the next check would answer. Choose Check now without answering. Each row shows when the invite starts, its title and organizer, what the service would do (Decline, Decline the series, Tentative, Tentative for the series, Leave alone or Wait) and why. Wait marks an invite sent before the service first started (see [First run](#first-run)). Nothing is sent from this page. The titles and organizer addresses appear on screen only. If the check would answer more invites than the cap, the page says so. Without a saved sign-in, it says to sign in on Account.
 - Account shows whether you are signed in and how the sign-in is protected on this computer (see [Saved sign-ins](#saved-sign-ins)). The button reads Sign in, Sign in again or Sign in with another account, and Sign out removes the saved sign-in. A sign-in that isn't finished in the browser within 5 minutes stops with "Sign-in timed out after 5 minutes. Try again." Connection holds the application (client) ID and the directory (tenant) ID. A value set by an environment variable on this computer is marked with the variable's name, and the window can't change it.
@@ -258,11 +258,35 @@ To copy a sign-in to Docker, use the key file as described under [Where to sign 
 
 ### Working hours
 
-Your working hours are the days, the start time, the end time and the time zone that Outlook keeps for when you are available. The service doesn't have its own copy. It reads them from your mailbox at every check, so a change in Outlook reaches it at the next check. An invite inside your working hours gets no answer.
+Your working hours are the days, the start time, the end time and the time zone that Outlook keeps for when you are available. The service doesn't have its own copy. It reads them from your mailbox at every check, so a change in Outlook reaches it at the next check. An invite inside your working hours gets no answer. The service only reads your working hours and never writes them.
 
 To change them, open classic Outlook for Windows and go to File > Options > Calendar > Work time. Set the working days, the start and end times and the time zone. Microsoft's Graph documentation notes that working hours set in new Outlook or Outlook on the web aren't currently supported, and that Graph gives one start time and one end time for all your working days. Set them in classic Outlook with a standard time zone.
 
 To see what the service read, look at the Working hours line on the Answers page in the settings window, or at the first line of `dry-run`, for example `Working hours: Mon, Tue, Wed, Thu, Fri 09:00-17:00 Europe/London`. See step 4 under [Setup](#setup).
+
+### Unavailable hours
+
+Unavailable hours are blocks of time you add yourself, such as a lunch break, a late start or an early Friday. They count as time outside your working hours. They are saved in `settings.yaml` only. Nothing is written to Outlook, and your Outlook working hours stay as they are.
+
+```yaml
+unavailable:
+  - days: [mon, tue, wed, thu, fri]
+    start: "12:00"
+    end: "13:00"
+  - days: [fri]
+    start: "15:00"
+    end: "24:00"
+```
+
+- Times use your Outlook time zone.
+- Days are `mon`, `tue`, `wed`, `thu`, `fri`, `sat` and `sun`, in any case.
+- Each block stays within one day. An `end` of `24:00` or `00:00` means the end of the day. The window's time box shows it as 12:00 AM.
+- Overlapping blocks are fine.
+- An invite entirely in unavailable or other outside time gets the answer you chose for `action`. An invite partly in it follows `partlyOutside`. The Preview page gives the reason "During your unavailable hours."
+- All-day invites are not changed by blocks.
+- The [allow list](#the-allow-list) still wins.
+
+In the settings window, go to the Answers page. Under the working hours, choose Add unavailable hours in the Unavailable hours section. Pick the days with the day buttons, set From and To, and use the remove button to delete a block.
 
 ### First run
 
@@ -362,6 +386,7 @@ This table lists every key in `settings.yaml`. Every key is optional. Leave a ke
 | `message` | text, up to 1000 characters | none | Sent to the organizer with every answer, decline or tentative. Leave it out to send no message. See [The message](#the-message). |
 | `handleExistingInvites` | `true` or `false` | `false` | `false` leaves invites created before the first run alone. See [First run](#first-run). |
 | `maxResponsesPerRun` | 1 to 500 | 20 | The most answers one run sends. One answer for a whole series counts as one. See [The response cap](#the-response-cap). |
+| `unavailable` | list of blocks, each with `days`, `start` and `end` | empty | Blocks of time that count as outside your working hours. See [Unavailable hours](#unavailable-hours). |
 | `allow.organizers` | list of email addresses | empty | Invites from these organizers are never answered. |
 | `allow.domains` | list of domains | empty | Invites from organizers in these domains are never answered. An entry can't contain `@`. |
 | `allow.titleContains` | list of text | empty | Invites whose subject contains one of these are never answered. |
