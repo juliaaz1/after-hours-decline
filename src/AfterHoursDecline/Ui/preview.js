@@ -140,6 +140,7 @@
             : row.reason === 'AfterHours' ? 'After your working day ends at ' + time + '.'
             : row.reason === 'BeforeHours' ? 'Before your working day starts at ' + time + '.'
             : row.reason === 'PartlyOutside' ? 'Partly outside your hours.'
+            : row.reason === 'Unavailable' ? 'During your unavailable hours.'
             : 'Outside your working hours.';
         return row.series ? 'Every meeting in the series is ' + phrase.charAt(0).toLowerCase() + phrase.slice(1) : phrase;
     }

@@ -204,6 +204,21 @@ public sealed class PreviewTests : IDisposable
     }
 
     [Fact]
+    public async Task Preview_InviteInABlock_HasReasonUnavailable()
+    {
+        WriteMarker(MarkerTime);
+        var lunch = new UnavailableBlock(
+            new HashSet<IsoDayOfWeek> { IsoDayOfWeek.Monday }, new LocalTime(12, 0), new LocalTime(13, 0));
+        _mailbox.Invites.Add(Timed("evt-lunch-3c41", Local(12, 7, 12, 0), Local(12, 7, 12, 30), "Lunch sync", "ana@example.com"));
+
+        var result = await Runner(Settings() with { Unavailable = [lunch] }).PreviewAsync(CancellationToken.None);
+
+        var row = Assert.Single(result.Rows);
+        Assert.Equal(DecisionReason.Unavailable, row.Reason);
+        Assert.Null(row.Time);
+    }
+
+    [Fact]
     public async Task Preview_Series_IsDeclineSeries()
     {
         WriteMarker(MarkerTime);

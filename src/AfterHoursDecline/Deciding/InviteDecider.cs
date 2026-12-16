@@ -20,7 +20,8 @@ public enum DecisionReason
     NotWorkingDay,
     OutsideHours,
     PartlyOutside,
-    NoTime
+    NoTime,
+    Unavailable
 }
 
 public sealed record DecisionExplanation(Decision Decision, DecisionReason Reason);
@@ -31,13 +32,14 @@ public sealed class InviteDecider(DeclineSettings settings)
 
     public DecisionExplanation Explain(Invite invite, WorkingHours hours)
     {
+        var available = hours with { Unavailable = settings.Unavailable };
         if (IsAllowed(invite))
         {
             return new(Decision.None, DecisionReason.Allowed);
         }
         if (invite.IsAllDay)
         {
-            return ExplainAllDay(invite, hours);
+            return ExplainAllDay(invite, available);
         }
         if (invite.End < invite.Start)
         {
@@ -45,10 +47,10 @@ public sealed class InviteDecider(DeclineSettings settings)
         }
         if (invite.End == invite.Start)
         {
-            return hours.Contains(invite.Start) ? Inside() : Outside(invite, hours);
+            return available.Contains(invite.Start) ? Inside() : Outside(invite, hours);
         }
 
-        var inside = hours.InsideDuration(invite.Start, invite.End);
+        var inside = available.InsideDuration(invite.Start, invite.End);
         if (inside == Duration.Zero)
         {
             return Outside(invite, hours);
@@ -86,7 +88,12 @@ public sealed class InviteDecider(DeclineSettings settings)
     }
 
     private DecisionExplanation Outside(Invite invite, WorkingHours hours) =>
-        new(OutsideDecision(), OutsideReason(invite, hours));
+        new(OutsideDecision(), IsInsideIgnoringBlocks(invite, hours) ? DecisionReason.Unavailable : OutsideReason(invite, hours));
+
+    private static bool IsInsideIgnoringBlocks(Invite invite, WorkingHours hours) =>
+        invite.End == invite.Start
+            ? hours.Contains(invite.Start)
+            : hours.InsideDuration(invite.Start, invite.End) > Duration.Zero;
 
     private static DecisionReason OutsideReason(Invite invite, WorkingHours hours)
     {

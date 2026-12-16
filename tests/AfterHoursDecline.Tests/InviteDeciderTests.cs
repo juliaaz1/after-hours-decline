@@ -20,6 +20,14 @@ public sealed class InviteDeciderTests
         new LocalTime(17, 0),
         Pacific);
 
+    private static readonly UnavailableBlock Lunch = new(
+        new HashSet<IsoDayOfWeek>
+        {
+            IsoDayOfWeek.Monday, IsoDayOfWeek.Tuesday, IsoDayOfWeek.Wednesday, IsoDayOfWeek.Thursday, IsoDayOfWeek.Friday
+        },
+        new LocalTime(12, 0),
+        new LocalTime(13, 0));
+
     private static DeclineSettings Settings(
         ResponseAction action = ResponseAction.Decline,
         PartlyOutsidePolicy partlyOutside = PartlyOutsidePolicy.Ignore,
@@ -54,6 +62,51 @@ public sealed class InviteDeciderTests
 
     private static Decision Decide(Invite invite, DeclineSettings? settings = null, WorkingHours? hours = null) =>
         new InviteDecider(settings ?? Settings()).Decide(invite, hours ?? Weekdays8To5);
+
+    [Fact]
+    public void FullyInABlock_GetsTheOutsideAnswer_WithReasonUnavailable()
+    {
+        var settings = Settings(action: ResponseAction.Tentative) with { Unavailable = [Lunch] };
+        var e = new InviteDecider(settings).Explain(Timed(At(12, 14, 12, 0), At(12, 14, 12, 30)), Weekdays8To5);
+        Assert.Equal(new DecisionExplanation(Decision.Tentative, DecisionReason.Unavailable), e);
+    }
+
+    [Fact]
+    public void PartlyInABlock_FollowsPartlyOutside()
+    {
+        var settings = Settings(partlyOutside: PartlyOutsidePolicy.Decline) with { Unavailable = [Lunch] };
+        var e = new InviteDecider(settings).Explain(Timed(At(12, 14, 11, 30), At(12, 14, 12, 30)), Weekdays8To5);
+        Assert.Equal(new DecisionExplanation(Decision.Decline, DecisionReason.PartlyOutside), e);
+    }
+
+    [Fact]
+    public void AfterHours_WithABlockThatDay_KeepsAfterHours()
+    {
+        var settings = Settings() with { Unavailable = [Lunch] };
+        var e = new InviteDecider(settings).Explain(Timed(At(12, 14, 18, 0), At(12, 14, 19, 0)), Weekdays8To5);
+        Assert.Equal(DecisionReason.AfterHours, e.Reason);
+    }
+
+    [Fact]
+    public void ZeroLengthInvite_InABlock_IsUnavailable()
+    {
+        var settings = Settings() with { Unavailable = [Lunch] };
+        Assert.Equal(DecisionReason.Unavailable, new InviteDecider(settings).Explain(Timed(At(12, 14, 12, 15), At(12, 14, 12, 15)), Weekdays8To5).Reason);
+    }
+
+    [Fact]
+    public void AllowedOrganizer_InABlock_IsLeftAlone()
+    {
+        var settings = Settings(allow: new AllowList(["organizer@example.com"], [], [])) with { Unavailable = [Lunch] };
+        Assert.Equal(Decision.None, new InviteDecider(settings).Decide(Timed(At(12, 14, 12, 0), At(12, 14, 12, 30)), Weekdays8To5));
+    }
+
+    [Fact]
+    public void AllDay_OnAWorkingDayWithABlock_IsUnchanged()
+    {
+        var settings = Settings() with { Unavailable = [Lunch] };
+        Assert.Equal(Decision.None, new InviteDecider(settings).Decide(AllDay(new LocalDate(2026, 12, 14), new LocalDate(2026, 12, 15)), Weekdays8To5));
+    }
 
     [Fact]
     public void RecurringSeries_OnlyFridayOccurrencesOnADayOff_AreAnswered()
