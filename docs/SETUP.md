@@ -458,7 +458,7 @@ IT can build the program from source with the commands in [Setup](#setup), which
 
 ### Checking a download
 
-Releases after v0.1.0-preview include `SHA256SUMS.txt` and GitHub build provenance attestations. The download files are named `after-hours-decline-<tag>-<rid>.zip` for Windows and `after-hours-decline-<tag>-<rid>.tar.gz` for macOS and Linux. `<tag>` is the release tag and `<rid>` is `win-x64`, `osx-arm64` or `linux-x64`.
+Every release includes `SHA256SUMS.txt` and GitHub build provenance attestations. The download files are named `after-hours-decline-<tag>-<rid>.zip` for Windows and `after-hours-decline-<tag>-<rid>.tar.gz` for macOS and Linux. `<tag>` is the release tag and `<rid>` is `win-x64`, `osx-arm64` or `linux-x64`.
 
 To check the attestation with the [GitHub CLI](https://cli.github.com/):
 
@@ -485,7 +485,7 @@ Only one copy of `run` or `once` runs at a time for each data folder. While one 
 While `run` is going, it shows an icon so you can see the service and reach it without a terminal.
 
 - Windows: the icon is in the notification area. Windows 11 hides new icons at first. To keep it next to the clock, open Settings > Personalization > Taskbar > Other system tray icons and turn on After-hours decline. With more than one display, the icon shows only on the main display's taskbar.
-- macOS: the icon is in the menu bar. The program has no Dock icon. The menu bar item is new in this preview and hasn't been tested on a Mac yet. If it gives you trouble, start `run --no-tray` and please open an issue.
+- macOS: the icon is in the menu bar. The program has no Dock icon. The menu bar item hasn't been tested on a Mac yet. If it gives you trouble, start `run --no-tray` and please open an issue.
 - Linux: there is no icon. The settings window shows the status.
 
 Click the icon to open settings. Right-click it for the menu:
