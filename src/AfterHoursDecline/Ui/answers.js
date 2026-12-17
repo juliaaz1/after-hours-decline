@@ -210,6 +210,34 @@
         return { start: start, end: end };
     }
 
+    // True when some minute from start to end is outside every shaded block.
+    function partlyVisible(shaded, start, end) {
+        for (let m = start; m < end; m++) {
+            if (!shaded.some(function (b) { return b.start <= m && b.end > m; })) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Where the 30-minute inside example starts: an hour into the day when that is free, else the first free
+    // half hour that ends by limit. Null when no half hour is free.
+    function insidePlace(shaded, day, limit) {
+        function free(start) {
+            return start + 30 <= limit && !shaded.some(function (b) { return b.start < start + 30 && b.end > start; });
+        }
+        const preferred = day.start + Math.min(60, Math.floor((day.end - day.start) / 4));
+        if (free(preferred)) {
+            return preferred;
+        }
+        for (let slot = Math.ceil(day.start / 30) * 30; slot + 30 <= limit; slot += 30) {
+            if (free(slot)) {
+                return slot;
+            }
+        }
+        return null;
+    }
+
     // Draws the working day, with an invite inside it, one that runs over its end and one after it.
     function timeline(ctx, hours) {
         const day = span(ctx, hours);
@@ -230,24 +258,9 @@
             el.style.width = (length / width * 100) + '%';
             return el;
         }
-        const shaded = shadedBlocks(ctx, hours);
-        function touched(start, end) {
-            return shaded.some(function (b) { return b.start < end && b.end > start; });
-        }
-        let insideStart = day.start + Math.min(60, Math.floor((day.end - day.start) / 4));
-        if (touched(insideStart, insideStart + 30)) {
-            let slot = Math.ceil(day.start / 30) * 30;
-            while (slot + 30 <= day.end && touched(slot, slot + 30)) {
-                slot += 30;
-            }
-            insideStart = slot + 30 <= day.end ? slot : null;
-        }
         const partlyStart = day.end - 30;
-        let partlyShown = false;
-        for (let m = partlyStart; m < day.end && !partlyShown; m++) {
-            partlyShown = !shaded.some(function (b) { return b.start <= m && b.end > m; });
-        }
         const outsideStart = day.end + 180 <= to ? day.end + 120 : day.start - 90 >= from ? day.start - 90 : null;
+        const inside = block('tl-event inside', day.start, 30);
         const partly = block('tl-event', partlyStart, 60);
         const outside = outsideStart == null ? null : block('tl-event', outsideStart, 60);
         const labels = [];
@@ -255,26 +268,46 @@
             labels.push(h('span', { text: ctx.fmt.hour(m % DAY_MINUTES) }));
         }
         const shade = h('div', { class: 'tl-shade' });
+        const insideTitle = h('div', { class: 'example-title' });
+        const insideExample = h('div', null, [
+            insideTitle,
+            h('div', { class: 'example-text', text: 'Inside your hours: no answer' })
+        ]);
+        const partlyText = h('div', { class: 'example-text' });
+        const partlyExample = h('div', null, [
+            h('div', { class: 'example-title', text: ctx.fmt.minutes(partlyStart) + ' Vendor call' }),
+            partlyText
+        ]);
         ctx.live(function () {
+            const shaded = shadedBlocks(ctx, hours);
             shade.textContent = '';
-            shadedBlocks(ctx, hours).forEach(function (b) {
+            shaded.forEach(function (b) {
                 const start = Math.max(b.start, from);
                 const end = Math.min(b.end, to);
                 if (end > start) {
                     shade.appendChild(block('tl-unavailable', start, end - start));
                 }
             });
+            const partlyShown = partlyVisible(shaded, partlyStart, day.end);
+            const insideStart = insidePlace(shaded, day, partlyShown ? partlyStart : day.end);
+            partly.hidden = !partlyShown;
+            partlyExample.hidden = !partlyShown;
+            inside.hidden = insideStart == null;
+            insideExample.hidden = insideStart == null;
+            if (insideStart != null) {
+                inside.style.left = pct(insideStart);
+                insideTitle.textContent = ctx.fmt.minutes(insideStart) + ' Planning';
+            }
         });
         const drawing = h('div', { class: 'timeline', 'aria-hidden': 'true' }, [
             h('div', { class: 'tl-off' }),
             block('tl-hours', day.start, day.end - day.start),
             shade,
-            insideStart == null ? null : block('tl-event inside', insideStart, 30),
-            partlyShown ? partly : null,
+            inside,
+            partly,
             outside,
             h('div', { class: 'tl-labels' }, labels)
         ]);
-        const partlyText = h('div', { class: 'example-text' });
         const outsideText = h('div', { class: 'example-text' });
         ctx.live(function () {
             const full = choiceOf(ctx, 'action', 'decline');
@@ -289,14 +322,8 @@
         return h('div', null, [
             drawing,
             h('div', { class: 'examples' }, [
-                insideStart == null ? null : h('div', null, [
-                    h('div', { class: 'example-title', text: ctx.fmt.minutes(insideStart) + ' Planning' }),
-                    h('div', { class: 'example-text', text: 'Inside your hours: no answer' })
-                ]),
-                !partlyShown ? null : h('div', null, [
-                    h('div', { class: 'example-title', text: ctx.fmt.minutes(partlyStart) + ' Vendor call' }),
-                    partlyText
-                ]),
+                insideExample,
+                partlyExample,
                 outsideStart == null ? null : h('div', null, [
                     h('div', { class: 'example-title', text: ctx.fmt.minutes(outsideStart % DAY_MINUTES) + ' Dinner sync' }),
                     outsideText
